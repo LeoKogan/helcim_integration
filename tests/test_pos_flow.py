@@ -43,7 +43,7 @@ def site(monkeypatch):
 			"test_api_token": "test-token-not-real",
 			"currency": "CAD",
 			"mode_of_payment": "Helcim Card",
-			"company": "2624691 ALBERTA LTD",
+			"company": "Example Company",
 			"timeout_seconds": 120,
 			"http_timeout_seconds": 30,
 			"auto_reverse_on_cancel": 0,
@@ -52,10 +52,10 @@ def site(monkeypatch):
 	add_doc(
 		{
 			"doctype": "Helcim Terminal",
-			"name": "CFMWEST POS",
-			"nickname": "CFMWEST POS",
-			"device_code": "433S",
-			"pos_profile": "CFM West",
+			"name": "MAIN COUNTER POS",
+			"nickname": "MAIN COUNTER POS",
+			"device_code": "AB12",
+			"pos_profile": "Main Store",
 			"is_active": 1,
 			"is_default": 1,
 			"device_model": "Card Reader GEN3",
@@ -66,7 +66,7 @@ def site(monkeypatch):
 			"doctype": "Mode of Payment Account",
 			"name": "Helcim Card-2AL",
 			"parent": "Helcim Card",
-			"company": "2624691 ALBERTA LTD",
+			"company": "Example Company",
 			"default_account": "Helcim Clearing - 2AL",
 		}
 	)
@@ -75,8 +75,8 @@ def site(monkeypatch):
 			"doctype": "POS Invoice",
 			"name": "ACC-PSINV-2026-00042",
 			"docstatus": 0,
-			"pos_profile": "CFM West",
-			"company": "2624691 ALBERTA LTD",
+			"pos_profile": "Main Store",
+			"company": "Example Company",
 			"currency": "CAD",
 			"customer": "Walk-In",
 			"grand_total": 50,
@@ -94,7 +94,7 @@ def test_start_purchase_is_pending_and_a_second_charge_is_refused(site):
 	result = start_purchase("ACC-PSINV-2026-00042", 12.5)
 	assert result["status"] == "Pending"
 	device, body = stub.calls[0]
-	assert device == "433S"
+	assert device == "AB12"
 	assert body["currency"] == "CAD"
 	assert body["transaction_amount"] == 12.5
 	assert body["invoice_number"] == result["invoice_number"]
@@ -278,7 +278,7 @@ def test_before_submit_return_and_cancel(site):
 			"doctype": "POS Invoice",
 			"name": "ACC-PSINV-RET-1",
 			"docstatus": 0,
-			"company": "2624691 ALBERTA LTD",
+			"company": "Example Company",
 			"is_return": 1,
 			"is_consolidated": 0,
 			"payments": [_payment("Helcim Card", -18)],

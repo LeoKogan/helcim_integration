@@ -76,7 +76,7 @@ def test_missing_token_is_rejected():
 def test_documented_http_errors(status, snippet):
 	api, _session = client([Response(status, {"errors": [f"status {status} {TOKEN}"]})])
 	with pytest.raises(HelcimAPIError) as caught:
-		api.ping_device("433S")
+		api.ping_device("AB12")
 	assert caught.value.status_code == status
 	assert snippet.lower() in str(caught.value).lower()
 	assert TOKEN not in str(caught.value)
@@ -85,7 +85,7 @@ def test_documented_http_errors(status, snippet):
 def test_purchase_ping_and_no_idempotency_header():
 	api, session = client([Response(202, ""), Response(202, "")])
 	purchase = api.start_purchase(
-		"433S",
+		"AB12",
 		currency="CAD",
 		transaction_amount="12.5",
 		invoice_number="PSINV00042-A1",
@@ -94,14 +94,14 @@ def test_purchase_ping_and_no_idempotency_header():
 	assert purchase.status_code == 202
 	assert purchase.data is None
 	sent = session.calls[0]
-	assert sent["url"] == f"{PROD_BASE_URL}/devices/433S/payment/purchase"
+	assert sent["url"] == f"{PROD_BASE_URL}/devices/AB12/payment/purchase"
 	assert sent["json"]["currency"] == "CAD"
 	assert sent["json"]["transactionAmount"] == 12.5
 	assert sent["json"]["invoiceNumber"] == "PSINV00042-A1"
 	assert sent["json"]["customerCode"] == "WalkIn"
 	assert "idempotency-key" not in sent["headers"]
-	api.ping_device("433S")
-	assert session.calls[1]["url"].endswith("/devices/433S/ping")
+	api.ping_device("AB12")
+	assert session.calls[1]["url"].endswith("/devices/AB12/ping")
 	assert "idempotency-key" not in session.calls[1]["headers"]
 
 
@@ -143,14 +143,14 @@ def test_refund_and_reverse_require_and_send_idempotency_key():
 def test_debit_refund_uses_the_reader_and_skips_idempotency():
 	api, session = client([Response(202, "")])
 	api.start_debit_refund(
-		"433S",
+		"AB12",
 		transaction_amount=8.5,
 		original_transaction_id="198763",
 		invoice_number="RET00001-A1",
 		currency="CAD",
 	)
 	call = session.calls[0]
-	assert call["url"].endswith("/devices/433S/payment/refund")
+	assert call["url"].endswith("/devices/AB12/payment/refund")
 	assert "idempotency-key" not in call["headers"]
 	assert call["json"]["originalTransactionId"] == 198763
 	assert call["json"]["transactionAmount"] == 8.5

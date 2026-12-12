@@ -1,7 +1,7 @@
 [project]
 name = "helcim_integration"
 authors = [
-    { name = "2624691 ALBERTA LTD" }
+    { name = "Crafted Goods" }
 ]
 description = "Helcim card-present terminals for ERPNext POS"
 requires-python = ">=3.10"

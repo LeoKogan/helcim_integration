@@ -62,18 +62,18 @@ Subscribe to `cardTransaction` and `terminalCancel`. The handler checks the Svix
 
 `before_submit` on POS Invoice and Sales Invoice refuses a Helcim tender that is not backed by an Approved Helcim Transaction for that amount. Consolidated Sales Invoices (POS Closing) are checked against the POS Invoices on their items, because ERPNext merges payment rows. Cancel is blocked until the card payment has been refunded or reversed.
 
-## First reader (Crafted Goods)
+## Example terminal setup
 
 Create this as data after install. Do not put it in code, and do not put API tokens in Git or in chat.
 
 | Field | Value |
 |---|---|
-| Nickname | `CFMWEST POS` |
-| Device code | `433S` |
+| Nickname | `MAIN COUNTER POS` |
+| Device code | `AB12` |
 | Model | Card Reader GEN3 |
-| POS Profile | CFM West |
+| POS Profile | Main Store |
 | Currency | CAD |
-| Company | 2624691 ALBERTA LTD |
+| Company | Example Company |
 
 The reader must be online, logged in, and in **Paired** mode. Standalone mode returns HTTP 409 and the attempt is cancelled in ERPNext (nothing was charged).
 
@@ -96,7 +96,7 @@ bench --site <site> clear-cache
 
 Restart workers after install so the webhook CSRF exemption is imported in each web process (`bench restart`).
 
-On Frappe Cloud: add the app from Git, validate, deploy the bench group, then install it on the site. Take a site backup before the update. For `erp.craftedgoods.ca`, deploy outside market hours (Wed–Sat 10:00–19:00 MT, Sun–Tue 10:00–17:00 MT).
+On Frappe Cloud: add the app from Git, validate, deploy the bench group, then install it on the site. Take a site backup before the update. Deploy outside peak store hours and test a small live charge before going live.
 
 ### After install
 

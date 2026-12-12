@@ -82,7 +82,7 @@ def test_terminal_cancel_clears_only_the_matching_attempt():
 			"transaction_type": "Purchase",
 			"amount": 1,
 			"invoice_number": "POS42-A1",
-			"device_code": "433S",
+			"device_code": "AB12",
 			"invoice_doctype": "POS Invoice",
 			"invoice": "ACC-PSINV-2026-00042",
 			"currency": "CAD",
@@ -93,7 +93,7 @@ def test_terminal_cancel_clears_only_the_matching_attempt():
 		"data": {
 			"cancelledAt": "2026-01-14T18:38:18Z",
 			"currency": "CAD",
-			"deviceCode": "433S",
+			"deviceCode": "AB12",
 			"invoiceNumber": "POS42-A1",
 			"transactionAmount": 1,
 		},

@@ -96,7 +96,7 @@
    "label": "Currency",
    "default": "CAD",
    "reqd": 1,
-   "description": "Must match the Helcim location currency. Crafted Goods uses CAD."
+   "description": "Must match the Helcim merchant account currency (e.g. CAD or USD)."
   },
   {
    "fieldtype": "Link",

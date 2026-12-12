@@ -31,7 +31,7 @@ import requests
 PROD_BASE_URL = "https://api.helcim.com/v2"
 TEST_BASE_URL = "https://api.helcim.test/v2"
 
-# Hardware device codes are four alphanumeric characters (for example 433S).
+# Hardware device codes are four alphanumeric characters (for example AB12).
 DEVICE_CODE_RE = re.compile(r"^[A-Za-z0-9]{4}$")
 IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{25,36}$")
 TRANSACTION_ID_RE = re.compile(r"^[0-9]{1,20}$")

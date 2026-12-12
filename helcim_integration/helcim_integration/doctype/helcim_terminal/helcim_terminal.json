@@ -63,7 +63,7 @@
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1,
-   "description": "Name shown to cashiers. The first CFM West reader is CFMWEST POS."
+   "description": "Name shown to cashiers (for example, MAIN COUNTER POS)."
   },
   {
    "fieldtype": "Data",
@@ -74,7 +74,7 @@
    "length": 4,
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "Four characters shown on the Helcim reader. The CFM West Card Reader GEN3 is 433S. Store it here, not in code."
+   "description": "Four-character device code shown on the Helcim reader (for example, AB12). Store it here, not in code."
   },
   {
    "fieldtype": "Link",

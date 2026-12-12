@@ -1,6 +1,6 @@
 app_name = "helcim_integration"
 app_title = "Helcim Integration"
-app_publisher = "2624691 ALBERTA LTD"
+app_publisher = "Crafted Goods"
 app_description = "Helcim card-present terminals for ERPNext POS"
 app_license = "mit"
 
