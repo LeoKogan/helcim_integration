@@ -1,0 +1,163 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-12 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Helcim Integration",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1,
+   "share": 1,
+   "email": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "name": "Helcim Settings",
+ "issingle": 1,
+ "field_order": [
+  "enabled",
+  "test_mode",
+  "section_credentials",
+  "api_token",
+  "test_api_token",
+  "webhook_verifier_token",
+  "section_pos",
+  "currency",
+  "mode_of_payment",
+  "company",
+  "column_pos",
+  "timeout_seconds",
+  "http_timeout_seconds",
+  "auto_reverse_on_cancel",
+  "section_webhook",
+  "webhook_path",
+  "webhook_url"
+ ],
+ "fields": [
+  {
+   "fieldtype": "Check",
+   "fieldname": "enabled",
+   "label": "Enabled",
+   "default": "0",
+   "description": "Master switch. Submit guards stay off until this is checked and a Mode of Payment is set."
+  },
+  {
+   "fieldtype": "Check",
+   "fieldname": "test_mode",
+   "label": "Test Mode",
+   "default": "0",
+   "description": "Send calls to https://api.helcim.test/v2 and use the test API token. Leave this off for the live reader."
+  },
+  {
+   "fieldtype": "Section Break",
+   "fieldname": "section_credentials",
+   "label": "API Tokens"
+  },
+  {
+   "fieldtype": "Password",
+   "fieldname": "api_token",
+   "label": "API Token",
+   "description": "Production token from Helcim API Access. Transaction Processing must be Admin for refund and reverse. Never put this in Git or site_config."
+  },
+  {
+   "fieldtype": "Password",
+   "fieldname": "test_api_token",
+   "label": "Test API Token",
+   "description": "Token from the Helcim developer test account. Used only while Test Mode is checked."
+  },
+  {
+   "fieldtype": "Password",
+   "fieldname": "webhook_verifier_token",
+   "label": "Webhook Verifier Token",
+   "description": "verifierToken from Helcim webhook settings. Used as a base64 key for the HMAC. Never put this in Git."
+  },
+  {
+   "fieldtype": "Section Break",
+   "fieldname": "section_pos",
+   "label": "Point of Sale"
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "currency",
+   "label": "Currency",
+   "default": "CAD",
+   "reqd": 1,
+   "description": "Must match the Helcim location currency. Crafted Goods uses CAD."
+  },
+  {
+   "fieldtype": "Link",
+   "fieldname": "mode_of_payment",
+   "label": "Mode of Payment",
+   "options": "Mode of Payment",
+   "description": "The POS mode that means charge the Helcim reader. Create a Bank mode such as Helcim Card. Do not reuse the Clover mode."
+  },
+  {
+   "fieldtype": "Link",
+   "fieldname": "company",
+   "label": "Company",
+   "options": "Company",
+   "description": "Optional. When set, the submit guard only applies to invoices for this company."
+  },
+  {
+   "fieldtype": "Column Break",
+   "fieldname": "column_pos"
+  },
+  {
+   "fieldtype": "Int",
+   "fieldname": "timeout_seconds",
+   "label": "Timeout (seconds)",
+   "default": "120",
+   "non_negative": 1,
+   "description": "How long the POS waits for a tap, chip, or PIN before marking the attempt Timed Out. The background sweep still watches for a late approval."
+  },
+  {
+   "fieldtype": "Int",
+   "fieldname": "http_timeout_seconds",
+   "label": "HTTP Timeout (seconds)",
+   "default": "30",
+   "non_negative": 1,
+   "description": "How long one Helcim HTTP call may take. This is not the customer wait."
+  },
+  {
+   "fieldtype": "Check",
+   "fieldname": "auto_reverse_on_cancel",
+   "label": "Reverse Open Batch On Cancel",
+   "default": "0",
+   "description": "When a submitted card sale is cancelled and the Helcim batch is still open, void the full amount. Leave off until staff are trained."
+  },
+  {
+   "fieldtype": "Section Break",
+   "fieldname": "section_webhook",
+   "label": "Webhook"
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "webhook_path",
+   "label": "Webhook Path",
+   "read_only": 1,
+   "default": "/terminal-payments/webhook",
+   "description": "Path only. Helcim rejects URLs that contain the word Helcim."
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "webhook_url",
+   "label": "Webhook URL",
+   "read_only": 1,
+   "description": "Paste this HTTPS URL into Helcim. It is rebuilt from the site host on save."
+  }
+ ]
+}

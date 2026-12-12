@@ -1,0 +1,70 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-12 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Helcim Integration",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1,
+   "share": 1,
+   "email": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "name": "Helcim Webhook Receipt",
+ "autoname": "field:webhook_id",
+ "naming_rule": "By fieldname",
+ "title_field": "webhook_id",
+ "field_order": [
+  "webhook_id",
+  "event_type",
+  "outcome",
+  "detail"
+ ],
+ "fields": [
+  {
+   "fieldtype": "Data",
+   "fieldname": "webhook_id",
+   "label": "Webhook ID",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "event_type",
+   "label": "Event Type",
+   "in_list_view": 1
+  },
+  {
+   "fieldtype": "Select",
+   "fieldname": "outcome",
+   "label": "Outcome",
+   "options": "received\nprocessed\nfailed",
+   "default": "received",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldtype": "Small Text",
+   "fieldname": "detail",
+   "label": "Detail"
+  }
+ ]
+}

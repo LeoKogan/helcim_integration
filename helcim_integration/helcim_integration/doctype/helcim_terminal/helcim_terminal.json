@@ -1,0 +1,118 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-12 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Helcim Integration",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1,
+   "share": 1,
+   "email": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "name": "Helcim Terminal",
+ "autoname": "field:nickname",
+ "naming_rule": "By fieldname",
+ "title_field": "nickname",
+ "search_fields": "device_code,pos_profile",
+ "field_order": [
+  "nickname",
+  "device_code",
+  "pos_profile",
+  "is_active",
+  "is_default",
+  "device_model",
+  "location_note"
+ ],
+ "fields": [
+  {
+   "fieldtype": "Data",
+   "fieldname": "nickname",
+   "label": "Nickname",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "Name shown to cashiers. The first CFM West reader is CFMWEST POS."
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "device_code",
+   "label": "Device Code",
+   "reqd": 1,
+   "unique": 1,
+   "length": 4,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Four characters shown on the Helcim reader. The CFM West Card Reader GEN3 is 433S. Store it here, not in code."
+  },
+  {
+   "fieldtype": "Link",
+   "fieldname": "pos_profile",
+   "label": "POS Profile",
+   "options": "POS Profile",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldtype": "Check",
+   "fieldname": "is_active",
+   "label": "Active",
+   "default": "1",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldtype": "Check",
+   "fieldname": "is_default",
+   "label": "Default",
+   "default": "0",
+   "description": "Used when a POS Profile has more than one active reader and the cashier has not picked one."
+  },
+  {
+   "fieldtype": "Select",
+   "fieldname": "device_model",
+   "label": "Device Model",
+   "options": "Card Reader GEN3\nSmart Terminal GEN2\nSmart Terminal GEN1\nOther",
+   "default": "Card Reader GEN3",
+   "in_list_view": 1
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "location_note",
+   "label": "Location Note",
+   "description": "Optional label such as the store name. This is not a link to a custom outlet DocType."
+  }
+ ]
+}

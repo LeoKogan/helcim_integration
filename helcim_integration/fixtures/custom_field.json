@@ -1,0 +1,31 @@
+[
+ {
+  "doctype": "Custom Field",
+  "dt": "Sales Invoice Payment",
+  "fieldname": "helcim_transaction",
+  "fieldtype": "Link",
+  "insert_after": "reference_no",
+  "is_system_generated": 1,
+  "label": "Helcim Transaction",
+  "module": "Helcim Integration",
+  "name": "Sales Invoice Payment-helcim_transaction",
+  "no_copy": 1,
+  "options": "Helcim Transaction",
+  "read_only": 1,
+  "description": "Approved Helcim attempt that backs this payment row. The Helcim transaction id is stored in the standard reference_no field."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Sales Invoice Payment",
+  "fieldname": "helcim_card_type",
+  "fieldtype": "Data",
+  "insert_after": "helcim_transaction",
+  "is_system_generated": 1,
+  "label": "Helcim Card Type",
+  "module": "Helcim Integration",
+  "name": "Sales Invoice Payment-helcim_card_type",
+  "no_copy": 1,
+  "read_only": 1,
+  "description": "DB means Interac debit and must be refunded on the reader."
+ }
+]

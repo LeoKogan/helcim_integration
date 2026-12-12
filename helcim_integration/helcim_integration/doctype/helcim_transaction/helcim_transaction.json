@@ -1,0 +1,310 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-12 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Helcim Integration",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1,
+   "share": 1,
+   "email": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "name": "Helcim Transaction",
+ "autoname": "naming_series",
+ "naming_rule": "By \"Naming Series\" field",
+ "title_field": "invoice_number",
+ "search_fields": "invoice_number,transaction_id,device_code",
+ "field_order": [
+  "naming_series",
+  "status",
+  "transaction_type",
+  "amount",
+  "currency",
+  "invoice_number",
+  "transaction_id",
+  "card_batch_id",
+  "card_type",
+  "card_number_masked",
+  "approval_code",
+  "section_link",
+  "device_code",
+  "pos_profile",
+  "invoice_doctype",
+  "invoice",
+  "company",
+  "customer",
+  "original_transaction",
+  "column_link",
+  "webhook_id",
+  "idempotency_key",
+  "ip_address",
+  "rechecked",
+  "late_approval",
+  "orphan_approval",
+  "section_result",
+  "error_message",
+  "reconciliation_status",
+  "reconciliation_note",
+  "timed_out_at",
+  "approved_at",
+  "last_polled_at",
+  "raw_response"
+ ],
+ "fields": [
+  {
+   "fieldtype": "Select",
+   "fieldname": "naming_series",
+   "label": "Series",
+   "options": "HCT-.######",
+   "default": "HCT-.######",
+   "reqd": 1,
+   "no_copy": 1,
+   "hidden": 1
+  },
+  {
+   "fieldtype": "Select",
+   "fieldname": "status",
+   "label": "Status",
+   "options": "Pending\nApproved\nDeclined\nCancelled\nTimed Out\nRefunded\nReversed",
+   "default": "Pending",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldtype": "Select",
+   "fieldname": "transaction_type",
+   "label": "Type",
+   "options": "Purchase\nRefund\nReverse",
+   "default": "Purchase",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldtype": "Currency",
+   "fieldname": "amount",
+   "label": "Amount",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "currency",
+   "label": "Currency",
+   "default": "CAD",
+   "reqd": 1
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "invoice_number",
+   "label": "Invoice Number",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Unique per attempt. Sent to Helcim as invoiceNumber. Never reused after a decline, cancel, or timeout."
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "transaction_id",
+   "label": "Helcim Transaction ID",
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "description": "Helcim transactionId. Empty until Helcim returns the card transaction."
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "card_batch_id",
+   "label": "Card Batch ID"
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "card_type",
+   "label": "Card Type",
+   "in_list_view": 1,
+   "description": "DB or IN means Interac debit. Those refunds must be done on the reader with the original card."
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "card_number_masked",
+   "label": "Card Number (masked)",
+   "read_only": 1,
+   "description": "First 6 and last 4 only. A full card number is never stored."
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "approval_code",
+   "label": "Approval Code"
+  },
+  {
+   "fieldtype": "Section Break",
+   "fieldname": "section_link",
+   "label": "ERPNext Link"
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "device_code",
+   "label": "Device Code",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldtype": "Link",
+   "fieldname": "pos_profile",
+   "label": "POS Profile",
+   "options": "POS Profile"
+  },
+  {
+   "fieldtype": "Select",
+   "fieldname": "invoice_doctype",
+   "label": "Invoice Type",
+   "options": "\nPOS Invoice\nSales Invoice",
+   "default": "POS Invoice"
+  },
+  {
+   "fieldtype": "Dynamic Link",
+   "fieldname": "invoice",
+   "label": "Invoice",
+   "options": "invoice_doctype"
+  },
+  {
+   "fieldtype": "Link",
+   "fieldname": "company",
+   "label": "Company",
+   "options": "Company"
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "customer",
+   "label": "Customer"
+  },
+  {
+   "fieldtype": "Link",
+   "fieldname": "original_transaction",
+   "label": "Original Transaction",
+   "options": "Helcim Transaction"
+  },
+  {
+   "fieldtype": "Column Break",
+   "fieldname": "column_link"
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "webhook_id",
+   "label": "Webhook ID",
+   "search_index": 1,
+   "description": "Helcim webhook-id once this row has consumed that delivery."
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "idempotency_key",
+   "label": "Idempotency Key",
+   "description": "Payment API refund and reverse only. 25-36 characters. Not sent on hardware purchase."
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "ip_address",
+   "label": "IP Address",
+   "length": 45
+  },
+  {
+   "fieldtype": "Check",
+   "fieldname": "rechecked",
+   "label": "Rechecked",
+   "default": "0",
+   "description": "Set after a forced Helcim lookup. A timed-out attempt cannot be charged again until this is checked."
+  },
+  {
+   "fieldtype": "Check",
+   "fieldname": "late_approval",
+   "label": "Late Approval",
+   "default": "0"
+  },
+  {
+   "fieldtype": "Check",
+   "fieldname": "orphan_approval",
+   "label": "Orphan Approval",
+   "default": "0",
+   "description": "Helcim took the money and it was not applied to a draft invoice. Do not auto-refund."
+  },
+  {
+   "fieldtype": "Section Break",
+   "fieldname": "section_result",
+   "label": "Result"
+  },
+  {
+   "fieldtype": "Small Text",
+   "fieldname": "error_message",
+   "label": "Message"
+  },
+  {
+   "fieldtype": "Select",
+   "fieldname": "reconciliation_status",
+   "label": "Reconciliation Status",
+   "options": "\nMatched\nOrphan On Helcim\nMissing On Helcim\nAmount Mismatch\nRefund Missing\nNeeds Review",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldtype": "Small Text",
+   "fieldname": "reconciliation_note",
+   "label": "Reconciliation Note"
+  },
+  {
+   "fieldtype": "Datetime",
+   "fieldname": "timed_out_at",
+   "label": "Timed Out At"
+  },
+  {
+   "fieldtype": "Datetime",
+   "fieldname": "approved_at",
+   "label": "Approved At"
+  },
+  {
+   "fieldtype": "Datetime",
+   "fieldname": "last_polled_at",
+   "label": "Last Polled At"
+  },
+  {
+   "fieldtype": "Code",
+   "fieldname": "raw_response",
+   "label": "Raw Response",
+   "options": "JSON",
+   "read_only": 1,
+   "description": "Trimmed Helcim payload with card tokens removed. Helcim timestamps are Mountain Time unless the value ends in Z."
+  }
+ ]
+}

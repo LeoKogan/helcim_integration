@@ -1,0 +1,142 @@
+# Helcim Integration
+
+Card-present payments for **ERPNext v16** Point of Sale, using Helcim's Payment Hardware API (Smart Terminal / Card Reader Gen 3). The app depends only on Frappe and ERPNext. It does not import retail, outlet, or other custom apps. Each till is a **Helcim Terminal** row linked to a standard **POS Profile**.
+
+Version 0.1.0. Currency for the first store is CAD.
+
+## What the cashier does
+
+1. Ring the sale in standard Desk Point of Sale (not POS Awesome).
+2. Enter cash or other non-card modes as usual. Only the Helcim portion is sent to the reader.
+3. Press **Charge on Helcim**. The reader prompts for tap, chip, or PIN.
+4. When Helcim reports **Approved**, the Helcim payment row is filled in (`amount`, standard `reference_no` = Helcim `transactionId`). Then complete the order.
+5. A decline, customer cancel, or timeout leaves the invoice as a draft. Retrying creates a new `invoiceNumber`. It does not reuse the previous attempt.
+
+The POS polls every 2 seconds, which is what works on a store LAN where Helcim cannot reach the site. When the public webhook is reachable, the same update is also published over realtime.
+
+A **202** from Helcim means the reader was asked to take the card. It does not mean the payment succeeded. The app waits for `GET /card-transactions/{id}` or `GET /card-transactions?invoiceNumber=...`.
+
+If the wait times out and Helcim later approves, the payment is applied to the draft and the cashier is told not to charge again. If the invoice was already submitted, the approval is flagged for a manager and is not refunded automatically.
+
+## DocTypes
+
+| DocType | Role |
+|---|---|
+| Helcim Settings | Single. Test mode, API tokens, webhook verifier, currency, Mode of Payment, timeout (default 120 seconds). |
+| Helcim Terminal | Maps a 4-character device code to a POS Profile. Nickname, model, active, default. |
+| Helcim Transaction | One row per attempt. Status: Pending, Approved, Declined, Cancelled, Timed Out, Refunded, Reversed. |
+| Helcim Webhook Receipt | Deduplicates Helcim `webhook-id` deliveries. |
+
+`Sales Invoice Payment` keeps the Helcim id in the standard `reference_no` field. Two custom fields are added: `helcim_transaction` and `helcim_card_type`. They are not copied onto a duplicated invoice.
+
+## API
+
+Server methods (the token never goes to the browser):
+
+- `helcim_integration.api.pos.test_connection`
+- `helcim_integration.api.pos.ping_terminal`
+- `helcim_integration.api.pos.start_purchase`
+- `helcim_integration.api.pos.get_status`
+- `helcim_integration.api.pos.recheck_transaction`
+- `helcim_integration.api.pos.refund_transaction`
+- `helcim_integration.api.pos.reverse_transaction`
+
+`helcim_integration/api/client.py` is the HTTP client. It does not import Frappe. Hosts:
+
+- Production: `https://api.helcim.com/v2`
+- Test mode: `https://api.helcim.test/v2`
+
+Hardware purchase, ping, and Interac debit refund do not send `idempotency-key` (Helcim does not document it there). `POST /payment/refund` and `POST /payment/reverse` require a 25–36 character `idempotency-key`. One Pending attempt is allowed per device. Each attempt gets its own `invoiceNumber`.
+
+Interac debit (`cardType` `DB` or `IN`) is refunded on the reader with the original card after the batch is closed. A full return while the batch is still open is a void (`POST /payment/reverse`). Credit-card refunds use `POST /payment/refund` and do not need the customer present.
+
+## Webhook
+
+Helcim rejects deliver URLs that contain the word "helcim". Register:
+
+```text
+https://<your-site>/terminal-payments/webhook
+```
+
+Subscribe to `cardTransaction` and `terminalCancel`. The handler checks the Svix-style HMAC (`webhook-id.webhook-timestamp.raw body`, key = base64-decoded verifier token), deduplicates on `webhook-id`, and then loads `GET /card-transactions/{id}` before it changes a payment. Helcim retries for about ten hours, so old timestamps are accepted. A failed processing attempt can be retried. A processed id is ignored.
+
+`before_submit` on POS Invoice and Sales Invoice refuses a Helcim tender that is not backed by an Approved Helcim Transaction for that amount. Consolidated Sales Invoices (POS Closing) are checked against the POS Invoices on their items, because ERPNext merges payment rows. Cancel is blocked until the card payment has been refunded or reversed.
+
+## First reader (Crafted Goods)
+
+Create this as data after install. Do not put it in code, and do not put API tokens in Git or in chat.
+
+| Field | Value |
+|---|---|
+| Nickname | `CFMWEST POS` |
+| Device code | `433S` |
+| Model | Card Reader GEN3 |
+| POS Profile | CFM West |
+| Currency | CAD |
+| Company | 2624691 ALBERTA LTD |
+
+The reader must be online, logged in, and in **Paired** mode. Standalone mode returns HTTP 409 and the attempt is cancelled in ERPNext (nothing was charged).
+
+Suggested Mode of Payment: `Helcim Card`, type Bank, with a Mode of Payment Account for the company above. Add that mode to the POS Profile. Do not reuse the Clover mode.
+
+Recommended Helcim token permissions: General Read, Settings Read, Transaction Processing Admin (Admin is required for refund and reverse).
+
+## Bench install
+
+From a bench that already has Frappe 16 and ERPNext 16.33 or newer:
+
+```bash
+cd ~/frappe-bench
+bench get-app <git-url-of-this-repo>
+bench --site <site> install-app helcim_integration
+bench --site <site> migrate
+bench build --app helcim_integration
+bench --site <site> clear-cache
+```
+
+Restart workers after install so the webhook CSRF exemption is imported in each web process (`bench restart`).
+
+On Frappe Cloud: add the app from Git, validate, deploy the bench group, then install it on the site. Take a site backup before the update. For `erp.craftedgoods.ca`, deploy outside market hours (Wed–Sat 10:00–19:00 MT, Sun–Tue 10:00–17:00 MT).
+
+### After install
+
+1. Open **Helcim Settings**. Turn on **Test Mode** until a developer test account is ready. Paste the API token and webhook verifier into the Password fields. Set currency `CAD`, the Helcim Mode of Payment, and the company. Save. The webhook URL is filled from the site host (`host_name` in site config should be the public HTTPS host).
+2. Create the **Helcim Card** Mode of Payment and add it to the POS Profile.
+3. Create the **Helcim Terminal** row (table above).
+4. Paste `/terminal-payments/webhook` (full HTTPS URL) into Helcim → All Tools → Integrations → Webhooks.
+5. Open the terminal list and use **Ping** (or the POS **Ping reader** button). The device should show a message. A wrong code is HTTP 404.
+6. Ring a small test sale and use **Charge on Helcim**.
+
+Switching to live processing is a new production token with **Test Mode** unchecked. Test cards on a production reader are declined and may incur fees. Do not settle batches from this app. Helcim's default close (5 PM America/Edmonton unless the account says otherwise) is left alone.
+
+Refund and reverse are limited to System Manager, Accounts Manager, and Sales Manager. `Reverse Open Batch On Cancel` is off until someone turns it on.
+
+The daily reconciliation job flags mismatches on Helcim Transaction and in the **Helcim Reconciliation** report. It does not refund or settle.
+
+## Development tests
+
+These tests do not need a bench, MariaDB, Redis, or a Helcim account:
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest
+```
+
+`helcim_integration/api/client.py`, `signature.py`, and `state.py` are pure Python. POS, webhook, and `before_submit` tests use an in-memory Frappe stand-in.
+
+## Layout
+
+```text
+helcim_integration/
+  hooks.py
+  events.py                 # before_submit / before_cancel
+  api/client.py             # Helcim HTTP, no Frappe
+  api/pos.py                # whitelisted POS methods
+  api/webhook.py            # signature, dedupe, apply
+  api/state.py              # status rules, split tender, late approval
+  tasks/poll_pending.py
+  tasks/reconcile.py
+  www/terminal-payments/webhook.py
+  public/js/pos_helcim.js
+  helcim_integration/doctype/
+```
