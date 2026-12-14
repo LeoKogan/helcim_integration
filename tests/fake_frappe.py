@@ -67,7 +67,9 @@ class FakeDB:
 			return any(_matches(doc, name) for doc in _of_type(doctype))
 		return (doctype, name) in frappe.docs
 
-	def get_value(self, doctype, name, fieldname, as_dict=False):
+	def get_value(self, doctype, name, fieldname, as_dict=False, for_update=False):
+		if for_update:
+			_module().locks.append((doctype, name))
 		if isinstance(name, dict):
 			matches = [doc for doc in _of_type(doctype) if _matches(doc, name)]
 			doc = matches[0] if matches else None
@@ -97,6 +99,9 @@ class FakeDB:
 	def commit(self):
 		_module().commits += 1
 
+	def rollback(self):
+		_module().rollbacks += 1
+
 
 class _Meta:
 	def has_field(self, fieldname):
@@ -120,6 +125,9 @@ def reset():
 	frappe.docs = {}
 	frappe.counter = 0
 	frappe.commits = 0
+	frappe.rollbacks = 0
+	frappe.locks = []
+	frappe.enqueue_error = None
 	frappe.realtime = []
 	frappe.errors = []
 	frappe.jobs = []
@@ -233,6 +241,8 @@ def _build():
 		frappe.realtime.append({"event": event, "message": message, **kwargs})
 
 	def enqueue(method, **kwargs):
+		if frappe.enqueue_error:
+			raise frappe.enqueue_error
 		frappe.jobs.append({"method": method, **kwargs})
 
 	def log_error(title=None, message=None):
@@ -277,6 +287,10 @@ def _matches(doc, filters):
 				return False
 			if op == ">=" and str(actual or "") < str(operand or ""):
 				return False
+			if op == "is" and operand == "set" and not actual:
+				return False
+			if op == "is" and operand == "not set" and actual:
+				return False
 			continue
 		if actual != expected and str(actual) != str(expected):
 			return False
@@ -316,6 +330,12 @@ def _utils_module():
 	def add_days(date, days):
 		return "2026-12-10" if int(days) < 0 else "2026-12-12"
 
+	def add_to_date(date, hours=0, minutes=0, seconds=0, days=0):
+		from datetime import timedelta
+
+		return get_datetime(date) + timedelta(days=days, hours=hours, minutes=minutes, seconds=seconds)
+
+	utils.add_to_date = add_to_date
 	utils.now = now
 	utils.get_datetime = get_datetime
 	utils.time_diff_in_seconds = time_diff_in_seconds

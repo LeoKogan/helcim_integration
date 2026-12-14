@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -110,20 +110,32 @@ def map_helcim_status(status: str | None) -> str | None:
 	return _HELCIM_STATUS.get(str(status).strip().upper())
 
 
-def make_invoice_number(invoice_name: str, attempt: int, existing: Iterable[str]) -> str:
+def make_invoice_number(
+	invoice_name: str,
+	attempt: int,
+	existing: Iterable[str],
+	is_taken: Callable[[str], bool] | None = None,
+) -> str:
 	"""Build a short unique invoiceNumber for one charge attempt.
 
 	Helcim does not publish a maximum length. Keep it within 20 characters,
 	and never reuse a number after decline, cancel, or timeout.
+
+	``existing`` holds this invoice's own numbers. ``is_taken`` checks the
+	whole table: a long invoice name is shortened, so two invoices can share a
+	prefix (amendments such as ``-1``, or returns from the same series).
+	When a name is too long, its end is kept, because that is where the
+	series counter lives.
 	"""
 	taken = set(existing or [])
 	cleaned = re.sub(r"[^A-Za-z0-9]", "", invoice_name or "") or "INV"
 	number = max(int(attempt or 1), 1)
-	for _ in range(100):
+	for _ in range(1000):
 		suffix = f"-A{number}"
-		base = cleaned[: 20 - len(suffix)]
+		room = 20 - len(suffix)
+		base = cleaned if len(cleaned) <= room else cleaned[-room:]
 		candidate = f"{base}{suffix}"
-		if candidate not in taken and 1 <= len(candidate) <= 20:
+		if candidate not in taken and not (is_taken and is_taken(candidate)):
 			return candidate
 		number += 1
 	raise RuntimeError("Could not allocate a unique Helcim invoice number.")
@@ -217,7 +229,12 @@ def decide_poll_update(
 	if mapped is None:
 		return ApplyDecision(new_status=current_status, message="Helcim has no final status yet.")
 
-	if current_status in {REFUNDED, REVERSED, DECLINED} and current_status == mapped:
+	if current_status in {REFUNDED, REVERSED}:
+		# Helcim reports the sale itself as approved for ever. The refund or void
+		# is a separate transaction, so a recheck must not undo it here.
+		return ApplyDecision(new_status=current_status)
+
+	if current_status == DECLINED and mapped == DECLINED:
 		return ApplyDecision(new_status=current_status)
 
 	if current_status == APPROVED and mapped == APPROVED:
@@ -337,20 +354,25 @@ def batch_is_closed(payload: Any) -> bool | None:
 
 
 def plan_card_return(*, card_type: str | None, is_full_amount: bool, batch_closed: bool | None) -> str:
-	"""Choose reverse, refund, debit_refund, or unknown.
+	"""Choose reverse, refund, debit_refund, debit_wait, or unknown.
 
 	A full return against an open batch is a void (``POST /payment/reverse``).
 	Anything else on a credit card is ``POST /payment/refund``. Interac (DB / IN)
-	after the batch has closed, or a partial debit return, must go back to the
-	reader with the original card.
+	goes back to the reader with the original card, and Helcim only accepts
+	that once the sale's batch has closed. A partial debit return on an open
+	batch therefore has to wait for the batch to close (``debit_wait``).
 	"""
 	if batch_closed is False and is_full_amount:
 		return "reverse"
-	if batch_closed is None and is_full_amount and not is_debit_card(card_type):
-		return "unknown"
 	if is_debit_card(card_type):
-		return "debit_refund"
-	if batch_closed is True or not is_full_amount:
+		if batch_closed is True:
+			return "debit_refund"
+		if batch_closed is False:
+			return "debit_wait"
+		return "unknown"
+	if batch_closed is True or (batch_closed is False and not is_full_amount):
+		return "refund"
+	if batch_closed is None and not is_full_amount:
 		return "refund"
 	return "unknown"
 
@@ -491,6 +513,11 @@ def cancellation_decision(
 		message = (
 			"This Interac debit payment has to be refunded on the Helcim reader "
 			"with the original card before the invoice can be cancelled."
+		)
+	elif plan == "debit_wait":
+		message = (
+			"This Interac debit payment is still in an open Helcim batch. A partial "
+			"debit refund is only possible on the reader after the batch closes."
 		)
 	elif plan == "refund":
 		message = (

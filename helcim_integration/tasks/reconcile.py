@@ -41,10 +41,12 @@ def run_daily_reconciliation() -> None:
 			"transaction_id",
 			"invoice_number",
 			"invoice",
+			"reconciliation_status",
 		],
 		limit=1000,
 	)
 	issues = reconcile_rows(remote_rows, [dict(row) for row in local_rows])
+	issues = _confirm_missing(get_client(settings), issues)
 	_apply_issues(local_rows, issues)
 	orphans = [issue for issue in issues if issue["code"] == "Orphan On Helcim"]
 	if orphans:
@@ -54,6 +56,40 @@ def run_daily_reconciliation() -> None:
 				f"{issue['transaction_id']} {issue['invoice_number']}: {issue['message']}" for issue in orphans
 			)[:2000],
 		)
+
+
+MAX_MISSING_LOOKUPS = 100
+
+# Flags a manager has to clear by hand. The daily job must not reset them to Matched.
+_STICKY_STATUSES = {"Orphan On Helcim", "Needs Review", "Amount Mismatch", "Refund Missing"}
+
+
+def _confirm_missing(client, issues: list[dict]) -> list[dict]:
+	"""Look each "Missing On Helcim" row up by id before flagging it.
+
+	The list endpoint returns one page, so a busy day can leave real
+	transactions out of it. A row Helcim returns by id is not missing.
+	"""
+	from helcim_integration.api.client import HelcimError
+
+	kept = []
+	lookups = 0
+	for issue in issues:
+		if issue["code"] != "Missing On Helcim":
+			kept.append(issue)
+			continue
+		if lookups >= MAX_MISSING_LOOKUPS:
+			continue  # unconfirmed: do not flag it today
+		lookups += 1
+		try:
+			found = extract_transactions(client.get_card_transaction(str(issue["transaction_id"])).data)
+		except HelcimError as exc:
+			if getattr(exc, "status_code", None) == 404:
+				kept.append(issue)
+			continue
+		if not found:
+			kept.append(issue)
+	return kept
 
 
 def _apply_issues(local_rows, issues) -> None:
@@ -74,7 +110,9 @@ def _apply_issues(local_rows, issues) -> None:
 				name,
 				{"reconciliation_status": issue["code"], "reconciliation_note": issue["message"][:500]},
 			)
-		elif row.get("status") in {"Approved", "Refunded", "Reversed"}:
+		elif row.get("status") in {"Approved", "Refunded", "Reversed"} and row.get(
+			"reconciliation_status"
+		) not in _STICKY_STATUSES:
 			frappe.db.set_value(
 				"Helcim Transaction",
 				name,

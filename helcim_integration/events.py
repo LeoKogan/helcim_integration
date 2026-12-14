@@ -72,7 +72,15 @@ def before_cancel(doc, method=None):
 	if decision["action"] == "reverse":
 		from helcim_integration.api.pos import reverse_transaction
 
-		reverse_transaction(originals[0]["name"], invoice=doc.name, invoice_doctype=doc.doctype)
+		# reverse_transaction commits the Reverse row before Helcim is called, so
+		# the void is on record even if this cancel fails afterwards.
+		result = reverse_transaction(originals[0]["name"], invoice=doc.name, invoice_doctype=doc.doctype) or {}
+		if result.get("status") != "Reversed":
+			frappe.throw(
+				"Helcim did not confirm the void, so the invoice was not cancelled. "
+				+ (result.get("message") or f"Status: {result.get('status') or 'unknown'}."),
+				title="Helcim payment",
+			)
 		return
 	frappe.throw(decision["message"], title="Helcim payment")
 

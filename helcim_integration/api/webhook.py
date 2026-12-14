@@ -7,8 +7,10 @@ contains the word "helcim", so this module is not the path Helcim is given.
 ``GET /card-transactions/{id}`` and trust that record. ``terminalCancel``
 already includes the invoice number and device code.
 
-Deliveries are deduplicated on ``webhook-id``. A failed attempt stays retryable
-because Helcim keeps posting for about ten hours. A processed id is ignored.
+Deliveries are deduplicated on ``webhook-id``. A processed id is ignored.
+The signed body is kept on the receipt. Helcim gets a 200 once the receipt is
+saved, so it will not retry; instead ``retry_receipts`` (run by the minute
+sweep) reprocesses deliveries whose job failed or never ran.
 """
 
 from __future__ import annotations
@@ -51,9 +53,12 @@ def handle_webhook() -> tuple[int, dict]:
 	if not isinstance(payload, dict):
 		return 400, {"ok": False, "message": "Webhook body must be a JSON object."}
 
-	action = _record_receipt(webhook_id, str(payload.get("type") or ""))
+	action = _record_receipt(webhook_id, str(payload.get("type") or ""), raw.decode("utf-8"))
 	if action == "skip":
 		return 200, {"ok": True, "duplicate": True}
+	# Save the receipt before queueing, so the job (or the retry sweep) can
+	# always find it, and a queue error below cannot undo it.
+	frappe.db.commit()
 
 	try:
 		frappe.enqueue(
@@ -61,12 +66,13 @@ def handle_webhook() -> tuple[int, dict]:
 			queue="short",
 			payload=payload,
 			webhook_id=webhook_id,
-			enqueue_after_commit=True,
 		)
 	except Exception:  # noqa: BLE001 - queue backends raise different errors
 		# Redis being down should not drop a signed event. Process it now.
-		process_event(payload=payload, webhook_id=webhook_id)
-	frappe.db.commit()
+		try:
+			process_event(payload=payload, webhook_id=webhook_id)
+		except Exception:  # noqa: BLE001 - already recorded as failed on the receipt
+			return 500, {"ok": False, "message": "Webhook could not be processed. It will be retried."}
 	return 200, {"ok": True}
 
 
@@ -82,14 +88,60 @@ def process_event(payload: dict | None = None, webhook_id: str | None = None) ->
 		elif event_type == "cardTransaction":
 			_process_card_transaction(payload, webhook_id)
 		else:
-			_set_receipt(webhook_id, "processed", "Ignored event type.")
+			_set_receipt(webhook_id, "processed", "Ignored event type.", count_attempt=True)
+			frappe.db.commit()
 			return
-		_set_receipt(webhook_id, "processed", "")
+		_set_receipt(webhook_id, "processed", "", count_attempt=True)
+		frappe.db.commit()
 	except Exception as exc:
 		message = str(exc)[:500]
-		_set_receipt(webhook_id, "failed", message)
+		# The job runner rolls back on error, which would also undo a "failed"
+		# mark written in the same transaction. Roll back the partial work now,
+		# then save the failure on its own.
+		frappe.db.rollback()
+		_set_receipt(webhook_id, "failed", message, count_attempt=True)
+		frappe.db.commit()
 		frappe.log_error(title="Terminal webhook failed", message=message)
 		raise
+
+
+MAX_ATTEMPTS = 10
+FAILED_RETRY_SECONDS = 120
+STUCK_RECEIVED_SECONDS = 600
+
+
+def retry_receipts(limit: int = 20) -> None:
+	"""Reprocess failed deliveries and ones whose job never ran. Called every minute."""
+	from frappe.utils import get_datetime, now_datetime, time_diff_in_seconds
+
+	rows = frappe.get_all(
+		"Helcim Webhook Receipt",
+		filters={"outcome": ["in", ["failed", "received"]]},
+		fields=["name", "outcome", "attempts", "modified", "payload"],
+		order_by="modified asc",
+		limit=200,
+	)
+	current = now_datetime()
+	done = 0
+	for row in rows:
+		if done >= limit:
+			break
+		if int(row.get("attempts") or 0) >= MAX_ATTEMPTS or not row.get("payload"):
+			continue
+		modified = row.get("modified")
+		age = time_diff_in_seconds(current, get_datetime(modified)) if modified else 10**9
+		wait = FAILED_RETRY_SECONDS if row.get("outcome") == "failed" else STUCK_RECEIVED_SECONDS
+		if age < wait:
+			continue
+		try:
+			payload = json.loads(row.get("payload"))
+		except (TypeError, json.JSONDecodeError):
+			continue
+		done += 1
+		try:
+			process_event(payload=payload, webhook_id=row.get("name"))
+		except Exception:  # noqa: BLE001, S112 - process_event logs it on the receipt and Error Log
+			continue
 
 
 def _process_card_transaction(payload: dict, webhook_id: str | None) -> None:
@@ -105,17 +157,52 @@ def _process_card_transaction(payload: dict, webhook_id: str | None) -> None:
 	if not rows:
 		raise frappe.ValidationError("Helcim did not return the card transaction.")
 	remote = rows[0]
-	invoice_number = str(remote.get("invoiceNumber") or "")
-	local_name = None
-	if invoice_number:
-		local_name = frappe.db.get_value("Helcim Transaction", {"invoice_number": invoice_number}, "name")
-	if not local_name:
-		local_name = frappe.db.get_value("Helcim Transaction", {"transaction_id": transaction_id}, "name")
+	local_name = _match_local_row(remote, transaction_id)
+	if not local_name and str(remote.get("type") or "").lower() in {"refund", "reverse"}:
+		# Our refund or void row gets its Helcim id when the API call returns,
+		# which can be after this webhook. Fail so the retry sweep tries again.
+		raise frappe.ValidationError(
+			f"Helcim {remote.get('type')} {transaction_id} does not match a Helcim Transaction yet."
+		)
 	if not local_name:
 		# Signed and real, but we never started this attempt. Keep it visible.
 		_remember_unknown(remote, webhook_id)
 		return
 	apply_card_payload(local_name, remote, webhook_id=webhook_id)
+
+
+_REMOTE_TYPE_TO_LOCAL = {"purchase": "Purchase", "refund": "Refund", "reverse": "Reverse"}
+
+
+def _match_local_row(remote: dict, transaction_id: str) -> str | None:
+	"""Find our row for this Helcim transaction.
+
+	The Helcim id is checked first. A refund or void can carry the sale's
+	invoiceNumber, so an invoice-number match is only used when that row has no
+	Helcim id yet and is the same kind of transaction.
+	"""
+	remote_id = str(remote.get("transactionId") or transaction_id or "")
+	if remote_id:
+		name = frappe.db.get_value("Helcim Transaction", {"transaction_id": remote_id}, "name")
+		if name:
+			return name
+	invoice_number = str(remote.get("invoiceNumber") or "")
+	if not invoice_number:
+		return None
+	row = frappe.db.get_value(
+		"Helcim Transaction",
+		{"invoice_number": invoice_number},
+		["name", "transaction_id", "transaction_type"],
+		as_dict=True,
+	)
+	if not row:
+		return None
+	if row.get("transaction_id") and str(row.get("transaction_id")) != remote_id:
+		return None
+	expected = _REMOTE_TYPE_TO_LOCAL.get(str(remote.get("type") or "").lower())
+	if expected and row.get("transaction_type") and row.get("transaction_type") != expected:
+		return None
+	return row.get("name")
 
 
 def _remember_unknown(remote: dict, webhook_id: str | None) -> None:
@@ -162,14 +249,14 @@ def _remember_unknown(remote: dict, webhook_id: str | None) -> None:
 	doc.insert(ignore_permissions=True)
 
 
-def _record_receipt(webhook_id: str, event_type: str) -> str:
+def _record_receipt(webhook_id: str, event_type: str, raw_body: str = "") -> str:
 	existing = frappe.db.get_value("Helcim Webhook Receipt", webhook_id, ["name", "outcome"], as_dict=True)
 	outcome = existing.get("outcome") if existing else None
 	action = webhook_replay_action(outcome)
 	if action == "skip":
 		return "skip"
 	if existing:
-		frappe.db.set_value("Helcim Webhook Receipt", webhook_id, "outcome", "received")
+		frappe.db.set_value("Helcim Webhook Receipt", webhook_id, {"outcome": "received", "payload": raw_body})
 		return action
 	doc = frappe.get_doc(
 		{
@@ -177,20 +264,22 @@ def _record_receipt(webhook_id: str, event_type: str) -> str:
 			"webhook_id": webhook_id,
 			"event_type": event_type,
 			"outcome": "received",
+			"attempts": 0,
+			"payload": raw_body,
 		}
 	)
 	doc.insert(ignore_permissions=True)
 	return action
 
 
-def _set_receipt(webhook_id: str | None, outcome: str, detail: str) -> None:
+def _set_receipt(webhook_id: str | None, outcome: str, detail: str, *, count_attempt: bool = False) -> None:
 	if not webhook_id or not frappe.db.exists("Helcim Webhook Receipt", webhook_id):
 		return
-	frappe.db.set_value(
-		"Helcim Webhook Receipt",
-		webhook_id,
-		{"outcome": outcome, "detail": (detail or "")[:500]},
-	)
+	values = {"outcome": outcome, "detail": (detail or "")[:500]}
+	if count_attempt:
+		attempts = frappe.db.get_value("Helcim Webhook Receipt", webhook_id, "attempts") or 0
+		values["attempts"] = int(attempts) + 1
+	frappe.db.set_value("Helcim Webhook Receipt", webhook_id, values)
 
 
 def _verifier_token() -> str:

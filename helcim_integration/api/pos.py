@@ -37,7 +37,6 @@ from helcim_integration.api.state import (
 	decide_timeout,
 	extract_transactions,
 	find_reusable_refund,
-	is_debit_card,
 	make_invoice_number,
 	pick_transaction,
 	plan_card_return,
@@ -142,6 +141,31 @@ def _assert_can_charge(inv) -> None:
 	frappe.throw("You cannot charge Helcim for this invoice.", frappe.PermissionError)
 
 
+def _assert_can_use_profile(pos_profile: str | None) -> None:
+	"""Managers, users of the POS Profile, and Sales Users may use its readers."""
+	_require_login()
+	roles = _roles()
+	if roles & CHARGE_ROLES:
+		return
+	if pos_profile and frappe.db.exists("POS Profile User", {"parent": pos_profile, "user": frappe.session.user}):
+		return
+	frappe.throw("You cannot use this Helcim terminal.", frappe.PermissionError)
+
+
+def _assert_can_view_transaction(doc) -> None:
+	"""Only someone who could charge the linked invoice may read or recheck an attempt."""
+	_require_login()
+	if _roles() & REFUND_ROLES:
+		return
+	if not (doc.invoice_doctype and doc.invoice):
+		frappe.throw("You cannot view this Helcim transaction.", frappe.PermissionError)
+	try:
+		inv = _load_invoice(doc.invoice_doctype, doc.invoice)
+	except frappe.DoesNotExistError:
+		frappe.throw("You cannot view this Helcim transaction.", frappe.PermissionError)
+	_assert_can_charge(inv)
+
+
 def _assert_invoice_ready(inv, settings) -> None:
 	if int(getattr(inv, "docstatus", 0) or 0) != 0:
 		frappe.throw("Charge the reader from a draft invoice. Submitted invoices cannot take a new card payment.")
@@ -153,11 +177,25 @@ def _assert_invoice_ready(inv, settings) -> None:
 		)
 
 
+def _invoice_number_taken(candidate: str) -> bool:
+	return bool(frappe.db.exists("Helcim Transaction", {"invoice_number": candidate}))
+
+
+def _next_invoice_number(inv_name: str, attempts: list[dict]) -> str:
+	return make_invoice_number(
+		inv_name,
+		len(attempts) + 1,
+		[row.get("invoice_number") for row in attempts],
+		is_taken=_invoice_number_taken,
+	)
+
+
 def _transactions_for_invoice(doctype: str, name: str) -> list[dict]:
 	return frappe.get_all(
 		"Helcim Transaction",
 		filters={"invoice_doctype": doctype, "invoice": name},
 		fields=_TRANSACTION_FIELDS,
+		order_by="creation asc",
 		limit=100,
 	)
 
@@ -181,12 +219,20 @@ def _terminals_for_profile(pos_profile: str) -> list[dict]:
 	)
 
 
+def _lock_row(doctype: str, name: str | None) -> None:
+	"""``SELECT ... FOR UPDATE`` on one row. Held until the next commit."""
+	if name:
+		frappe.db.get_value(doctype, name, "name", for_update=True)
+
+
 def _status_payload(doc, **extra) -> dict:
 	return {
 		"transaction": doc.name,
 		"status": doc.status,
 		"transaction_type": doc.transaction_type,
 		"transaction_id": doc.transaction_id,
+		"invoice": doc.invoice,
+		"invoice_doctype": doc.invoice_doctype,
 		"invoice_number": doc.invoice_number,
 		"amount": flt(doc.amount),
 		"currency": doc.currency,
@@ -200,13 +246,19 @@ def _status_payload(doc, **extra) -> dict:
 
 
 def _publish(doc, message: str) -> None:
+	# The POS page is not a form view, so it may not be in the invoice's
+	# document room. Send to the cashier who started the attempt as well.
+	payload = _status_payload(doc, message=message)
 	frappe.publish_realtime(
 		"helcim_payment_update",
-		_status_payload(doc, message=message),
+		payload,
 		doctype=doc.invoice_doctype,
 		docname=doc.invoice,
 		after_commit=True,
 	)
+	owner = doc.get("owner") if hasattr(doc, "get") else None
+	if owner and owner not in {"Guest", "Administrator"}:
+		frappe.publish_realtime("helcim_payment_update", payload, user=owner, after_commit=True)
 
 
 def _payment_account(mode: str, company: str) -> str | None:
@@ -320,15 +372,21 @@ def _decision_for_payload(doc, payload: dict, invoice) -> ApplyDecision:
 def apply_card_payload(transaction_name: str, payload: dict, webhook_id: str | None = None):
 	"""Trust a card-transaction record fetched from Helcim, not the webhook body."""
 	doc = frappe.get_doc("Helcim Transaction", transaction_name)
+	remote_id = str(payload.get("transactionId") or "")
+	if doc.transaction_id and remote_id and str(doc.transaction_id) != remote_id:
+		# A different Helcim transaction (for example the refund of this sale)
+		# must never overwrite the record of this one.
+		raise frappe.ValidationError(
+			f"Helcim transaction {remote_id} does not belong to {doc.name} "
+			f"(already linked to {doc.transaction_id})."
+		)
+	requested_amount = doc.amount
 	fields = _save_remote_fields(doc, payload, webhook_id)
-	if fields.get("amount") is not None and not amounts_equal(fields["amount"], doc.amount):
-		doc.reconciliation_status = "Amount Mismatch"
-		doc.error_message = "Helcim amount does not match the amount we sent. The payment was not applied."
-		doc.rechecked = 1
-		doc.save(ignore_permissions=True)
-		frappe.db.commit()
-		_publish(doc, doc.error_message)
-		return doc
+	amount_mismatch = fields.get("amount") is not None and not amounts_equal(fields["amount"], doc.amount)
+	if amount_mismatch:
+		# Record what Helcim actually processed so totals and refunds use the real
+		# number, but never apply it to the invoice automatically.
+		doc.amount = flt(fields["amount"])
 
 	invoice = None
 	if doc.invoice_doctype and doc.invoice:
@@ -337,6 +395,16 @@ def apply_card_payload(transaction_name: str, payload: dict, webhook_id: str | N
 		except (frappe.DoesNotExistError, frappe.PermissionError, frappe.ValidationError):
 			invoice = None
 	decision = _decision_for_payload(doc, payload, invoice)
+	if amount_mismatch:
+		decision.apply_payment = False
+		mismatch_note = (
+			f"Helcim processed {flt(fields['amount']):.2f}, not the {flt(requested_amount):.2f} we sent. "
+			"Nothing was applied to the invoice. A manager needs to reconcile it."
+		)
+		if decision.new_status == APPROVED:
+			decision.message = mismatch_note
+			if doc.transaction_type == PURCHASE:
+				decision.orphan = True
 	doc.status = decision.new_status
 	doc.rechecked = 1
 	doc.last_polled_at = now()
@@ -345,8 +413,12 @@ def apply_card_payload(transaction_name: str, payload: dict, webhook_id: str | N
 	if decision.orphan:
 		doc.orphan_approval = 1
 		doc.reconciliation_status = "Orphan On Helcim"
+	if amount_mismatch:
+		doc.reconciliation_status = "Amount Mismatch"
 	if decision.message:
-		doc.error_message = decision.message if decision.new_status != APPROVED or decision.orphan or decision.hold else ""
+		doc.error_message = (
+			decision.message if decision.new_status != APPROVED or decision.orphan or decision.hold or amount_mismatch else ""
+		)
 	if decision.new_status == APPROVED and not doc.approved_at:
 		doc.approved_at = now()
 	if doc.transaction_type == REFUND and decision.new_status == APPROVED:
@@ -400,7 +472,7 @@ def _child_returns(original_name: str) -> list[dict]:
 	return frappe.get_all(
 		"Helcim Transaction",
 		filters={"original_transaction": original_name},
-		fields=["name", "transaction_type", "status", "amount", "idempotency_key"],
+		fields=["name", "transaction_type", "status", "amount", "idempotency_key", "creation"],
 		limit=50,
 	)
 
@@ -449,6 +521,11 @@ def sync_transaction(transaction_name: str, *, force: bool = False):
 	doc = frappe.get_doc("Helcim Transaction", transaction_name)
 	if doc.status not in {PENDING, TIMED_OUT} and not force:
 		return doc
+	if _is_unconfirmed_api_return(doc):
+		# A Payment API refund or void carries no invoiceNumber, so it cannot be
+		# found by polling. Leave it Pending: timing it out would let a retry use
+		# a new idempotency key and refund the customer twice.
+		return doc
 	settings = _settings()
 	client = get_client(settings)
 	doc.last_polled_at = now()
@@ -464,7 +541,7 @@ def sync_transaction(transaction_name: str, *, force: bool = False):
 				invoice_number=doc.invoice_number,
 				amount=doc.amount,
 			)
-	except HelcimAPIError as exc:
+	except HelcimError as exc:
 		doc.error_message = str(exc)[:500]
 		doc.save(ignore_permissions=True)
 		frappe.db.commit()
@@ -492,6 +569,15 @@ def sync_transaction(transaction_name: str, *, force: bool = False):
 	frappe.db.commit()
 	_publish(doc, doc.error_message or doc.status)
 	return doc
+
+
+def _is_unconfirmed_api_return(doc) -> bool:
+	return (
+		doc.transaction_type in {REFUND, REVERSE}
+		and bool(doc.idempotency_key)
+		and not doc.transaction_id
+		and doc.status == PENDING
+	)
 
 
 def apply_terminal_cancel(payload: dict, webhook_id: str | None = None):
@@ -551,6 +637,7 @@ def ping_terminal(terminal: str) -> dict:
 	"""``GET /devices/{code}/ping``. 202 shows a message on the reader."""
 	_require_login()
 	term = frappe.get_doc("Helcim Terminal", terminal)
+	_assert_can_use_profile(term.pos_profile)
 	_settings()
 	try:
 		response = get_client().ping_device(term.device_code)
@@ -610,6 +697,11 @@ def start_purchase(pos_invoice: str, amount: Any, terminal: str | None = None, i
 	except ValueError as exc:
 		frappe.throw(str(exc))
 	device_code = term.get("device_code")
+	# Lock the reader and the invoice until the Pending row is committed, so a
+	# double-click or a second till cannot pass the "already pending" check too.
+	_lock_row("Helcim Terminal", term.get("name"))
+	_lock_row(inv.doctype, inv.name)
+	attempts = _transactions_for_invoice(inv.doctype, inv.name)
 	try:
 		assert_can_start_purchase(attempts, device_has_pending=_device_has_pending(device_code), amount=charge)
 	except ValueError as exc:
@@ -617,11 +709,7 @@ def start_purchase(pos_invoice: str, amount: Any, terminal: str | None = None, i
 
 	# Recheck timed-out attempts inside assert_can_start_purchase only checks the flag.
 	# Callers must hit recheck_transaction first; the flag is what makes a retry legal.
-	invoice_number = make_invoice_number(
-		inv.name,
-		len(attempts) + 1,
-		[row.get("invoice_number") for row in attempts],
-	)
+	invoice_number = _next_invoice_number(inv.name, attempts)
 	doc = frappe.get_doc(
 		{
 			"doctype": "Helcim Transaction",
@@ -670,11 +758,23 @@ def start_purchase(pos_invoice: str, amount: Any, terminal: str | None = None, i
 	)
 
 
+def _request_definitely_failed(exc: HelcimError) -> bool:
+	"""True when Helcim certainly did not act on the request.
+
+	A plain ``HelcimError`` is raised before anything is sent (bad device code,
+	missing token). A 4xx answer means Helcim refused the request, except 408,
+	which is a timeout. Network errors and 5xx might have reached the reader.
+	"""
+	if not isinstance(exc, HelcimAPIError):
+		return True
+	status_code = exc.status_code
+	return status_code is not None and 400 <= int(status_code) < 500 and int(status_code) != 408
+
+
 def _finish_start_error(doc, exc: HelcimError) -> dict:
-	"""403/404/409 did not start a payment. Network and 500 errors might have."""
-	status_code = getattr(exc, "status_code", None)
+	"""A refused request did not start a payment. Network and 5xx errors might have."""
 	doc.error_message = str(exc)[:500]
-	if status_code in {401, 403, 404, 409}:
+	if _request_definitely_failed(exc):
 		doc.status = CANCELLED
 		doc.rechecked = 1
 		doc.save(ignore_permissions=True)
@@ -690,6 +790,7 @@ def get_status(transaction: str) -> dict:
 	"""POS poll. Also advances Pending rows by asking Helcim."""
 	_require_login()
 	doc = frappe.get_doc("Helcim Transaction", transaction)
+	_assert_can_view_transaction(doc)
 	if doc.status in {PENDING, TIMED_OUT}:
 		doc = sync_transaction(doc.name)
 	return _status_payload(doc)
@@ -699,6 +800,7 @@ def get_status(transaction: str) -> dict:
 def recheck_transaction(transaction: str) -> dict:
 	"""Force a Helcim lookup. Required after Timed Out before a new charge is allowed."""
 	_require_login()
+	_assert_can_view_transaction(frappe.get_doc("Helcim Transaction", transaction))
 	doc = sync_transaction(transaction, force=True)
 	return _status_payload(doc)
 
@@ -712,9 +814,11 @@ def refund_transaction(original_transaction: str, amount: Any = None, invoice: s
 		frappe.throw("Only an approved Helcim purchase can be refunded.")
 	if not original.transaction_id:
 		frappe.throw("This purchase has no Helcim transaction id yet.")
+	_lock_row("Helcim Transaction", original.name)
 	children = _child_returns(original.name)
 	remaining = refundable_cents(original.amount, children)
 	refund_amount = money(amount) if amount not in (None, "") else money(remaining / 100)
+	_assert_no_unconfirmed_return(children, reuse_amount=refund_amount)
 	if to_cents(refund_amount) <= 0 or to_cents(refund_amount) > remaining:
 		frappe.throw("Refund amount must be greater than zero and no more than the amount still refundable.")
 
@@ -727,7 +831,12 @@ def refund_transaction(original_transaction: str, amount: Any = None, invoice: s
 		frappe.throw("This sale is still in an open batch. Reverse it instead of refunding it.")
 	if plan == "unknown":
 		frappe.throw("Helcim did not say whether the batch is open. Recheck the card batch before refunding.")
-	if plan == "debit_refund" or is_debit_card(original.card_type):
+	if plan == "debit_wait":
+		frappe.throw(
+			"This Interac debit sale is still in an open Helcim batch. Helcim only refunds debit on the "
+			"reader after the batch closes. Reverse the full amount now, or refund after the batch closes."
+		)
+	if plan == "debit_refund":
 		return _start_debit_refund(original, target, refund_amount, terminal, settings)
 	return _start_credit_refund(original, target, refund_amount, children, settings)
 
@@ -750,7 +859,7 @@ def _return_target(original, invoice: str | None, invoice_doctype: str):
 
 def _start_credit_refund(original, target, refund_amount, children, settings) -> dict:
 	reusable = find_reusable_refund(
-		[{**row, "transaction_type": row.get("transaction_type")} for row in children],
+		[row for row in children if _within_idempotency_window(row)],
 		amount=refund_amount,
 	)
 	if reusable:
@@ -758,13 +867,14 @@ def _start_credit_refund(original, target, refund_amount, children, settings) ->
 	else:
 		from helcim_integration.api.client import generate_idempotency_key
 
+		# Not on a reader: no device_code, so it never blocks a terminal.
 		doc = _insert_return_row(
 			original,
 			target,
 			refund_amount,
 			REFUND,
 			idempotency_key=generate_idempotency_key(),
-			device_code=original.device_code,
+			device_code=None,
 		)
 	try:
 		response = get_client(settings).refund(
@@ -774,10 +884,7 @@ def _start_credit_refund(original, target, refund_amount, children, settings) ->
 			idempotency_key=doc.idempotency_key,
 		)
 	except HelcimError as exc:
-		doc.error_message = str(exc)[:500]
-		doc.save(ignore_permissions=True)
-		frappe.db.commit()
-		frappe.throw(str(exc))
+		_finish_api_return_error(doc, exc)
 	payload = dict(response.data or {})
 	# A 200 from the Payment API with no status still means Helcim accepted the refund.
 	payload.setdefault("status", "APPROVED")
@@ -794,14 +901,11 @@ def _start_debit_refund(original, target, refund_amount, terminal, settings) -> 
 	except ValueError as exc:
 		frappe.throw(str(exc))
 	device_code = term.get("device_code")
+	_lock_row("Helcim Terminal", term.get("name"))
 	if _device_has_pending(device_code):
 		frappe.throw("That terminal already has a payment in progress.")
 	attempts = _transactions_for_invoice(target.doctype, target.name)
-	invoice_number = make_invoice_number(
-		target.name,
-		len(attempts) + 1,
-		[row.get("invoice_number") for row in attempts],
-	)
+	invoice_number = _next_invoice_number(target.name, attempts)
 	doc = _insert_return_row(
 		original,
 		target,
@@ -832,14 +936,55 @@ def _start_debit_refund(original, target, refund_amount, terminal, settings) -> 
 	)
 
 
+IDEMPOTENCY_WINDOW_SECONDS = 4 * 60  # Helcim keeps a key for five minutes.
+
+
+def _within_idempotency_window(row: dict) -> bool:
+	created = row.get("creation")
+	if not created:
+		return False
+	return time_diff_in_seconds(now(), get_datetime(created)) < IDEMPOTENCY_WINDOW_SECONDS
+
+
+def _assert_no_unconfirmed_return(children: list[dict], *, reuse_amount=None) -> None:
+	"""Refuse a new refund or void while an earlier one has an unknown result.
+
+	A credit refund for the same amount inside the idempotency window is
+	resent with the same key, which Helcim replays safely. Anything else could
+	refund the customer a second time.
+	"""
+	for row in children:
+		if row.get("transaction_type") not in {REFUND, REVERSE} or row.get("status") != PENDING:
+			continue
+		if (
+			reuse_amount is not None
+			and row.get("transaction_type") == REFUND
+			and row.get("idempotency_key")
+			and amounts_equal(row.get("amount"), reuse_amount)
+			and _within_idempotency_window(row)
+		):
+			continue
+		frappe.throw(
+			f"Helcim Transaction {row.get('name')} is a refund or void whose result is not known. "
+			"Check it in Helcim and set its status before sending another one."
+		)
+
+
+def _finish_api_return_error(doc, exc: HelcimError) -> None:
+	"""Close a refused refund or void. Leave an uncertain one Pending for a manager."""
+	doc.error_message = str(exc)[:500]
+	if _request_definitely_failed(exc):
+		doc.status = CANCELLED
+		doc.rechecked = 1
+	doc.save(ignore_permissions=True)
+	frappe.db.commit()
+	frappe.throw(str(exc))
+
+
 def _insert_return_row(original, target, refund_amount, transaction_type, *, idempotency_key, device_code, invoice_number=None):
 	if not invoice_number:
 		attempts = _transactions_for_invoice(target.doctype, target.name)
-		invoice_number = make_invoice_number(
-			target.name,
-			len(attempts) + 1,
-			[row.get("invoice_number") for row in attempts],
-		)
+		invoice_number = _next_invoice_number(target.name, attempts)
 	doc = frappe.get_doc(
 		{
 			"doctype": "Helcim Transaction",
@@ -873,7 +1018,10 @@ def reverse_transaction(original_transaction: str, invoice: str | None = None, i
 		frappe.throw("Only an approved purchase that has not already been reversed can be voided.")
 	if not original.transaction_id:
 		frappe.throw("This purchase has no Helcim transaction id yet.")
-	remaining = refundable_cents(original.amount, _child_returns(original.name))
+	_lock_row("Helcim Transaction", original.name)
+	children = _child_returns(original.name)
+	_assert_no_unconfirmed_return(children)
+	remaining = refundable_cents(original.amount, children)
 	if remaining != to_cents(original.amount):
 		frappe.throw("A partial refund is already recorded. Reverse is only for the full original amount.")
 	closed = _batch_closed(original)
@@ -890,7 +1038,7 @@ def reverse_transaction(original_transaction: str, invoice: str | None = None, i
 		original.amount,
 		REVERSE,
 		idempotency_key=generate_idempotency_key(),
-		device_code=original.device_code,
+		device_code=None,
 	)
 	try:
 		response = get_client().reverse(
@@ -899,10 +1047,7 @@ def reverse_transaction(original_transaction: str, invoice: str | None = None, i
 			idempotency_key=doc.idempotency_key,
 		)
 	except HelcimError as exc:
-		doc.error_message = str(exc)[:500]
-		doc.save(ignore_permissions=True)
-		frappe.db.commit()
-		frappe.throw(str(exc))
+		_finish_api_return_error(doc, exc)
 	if isinstance(response.data, dict) and response.data:
 		apply_card_payload(doc.name, {**response.data, "status": response.data.get("status") or "APPROVED"})
 	else:
@@ -911,4 +1056,6 @@ def reverse_transaction(original_transaction: str, invoice: str | None = None, i
 		_mark_original_reversed(doc)
 		frappe.db.commit()
 	doc = frappe.get_doc("Helcim Transaction", doc.name)
+	if doc.status != "Reversed":
+		return _status_payload(doc, message=doc.error_message or f"Helcim did not void the payment ({doc.status}).")
 	return _status_payload(doc, message="Helcim voided the full amount. Cancel the invoice if it is still submitted.")

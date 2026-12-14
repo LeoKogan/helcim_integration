@@ -6,10 +6,14 @@
 // Polling every 2 seconds is required on a store LAN, where Helcim cannot reach
 // the webhook. Realtime is an extra path for when the webhook is public.
 
-frappe.ui.form.on("POS Invoice", {
-	after_payment_render(frm) {
-		helcim_pos.setup(frm);
-	},
+// ERPNext v16 POS can create POS Invoices or Sales Invoices (POS Settings >
+// Invoice Type). The payment screen fires after_payment_render on either.
+["POS Invoice", "Sales Invoice"].forEach((doctype) => {
+	frappe.ui.form.on(doctype, {
+		after_payment_render(frm) {
+			helcim_pos.setup(frm);
+		},
+	});
 });
 
 const helcim_pos = {

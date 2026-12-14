@@ -9,7 +9,9 @@ start a new charge.
 from __future__ import annotations
 
 import frappe
-from frappe.utils import get_datetime, now_datetime, time_diff_in_seconds
+from frappe.utils import add_to_date, get_datetime, now_datetime, time_diff_in_seconds
+
+TIMED_OUT_WATCH_HOURS = 24
 
 
 def sweep_pending() -> None:
@@ -18,23 +20,41 @@ def sweep_pending() -> None:
 	settings = frappe.get_single("Helcim Settings")
 	if not settings.enabled:
 		return
-	rows = frappe.get_all(
-		"Helcim Transaction",
-		filters={"status": ["in", ["Pending", "Timed Out"]]},
-		fields=["name", "status", "creation", "last_polled_at"],
-		order_by="modified asc",
-		limit=50,
-	)
 	from helcim_integration.api.pos import sync_transaction
 
 	current = now_datetime()
+	cutoff = add_to_date(current, hours=-TIMED_OUT_WATCH_HOURS)
+	fields = ["name", "status", "creation", "last_polled_at"]
+	# Query each status on its own, and leave Timed Out rows older than the
+	# watch window out of the query. Otherwise old rows that are never due fill
+	# the limit and newer attempts are never swept.
+	rows = frappe.get_all(
+		"Helcim Transaction",
+		# Payment API refunds and voids (they have an idempotency key) cannot be
+		# polled and wait for a manager. See pos._is_unconfirmed_api_return.
+		filters={"status": "Pending", "idempotency_key": ["is", "not set"]},
+		fields=fields,
+		order_by="last_polled_at asc",
+		limit=50,
+	) + frappe.get_all(
+		"Helcim Transaction",
+		filters={"status": "Timed Out", "creation": [">=", str(cutoff)]},
+		fields=fields,
+		order_by="last_polled_at asc",
+		limit=50,
+	)
 	for row in rows:
 		if not _due(row, current):
 			continue
 		try:
 			sync_transaction(row.name if hasattr(row, "name") else row.get("name"))
 		except Exception as exc:  # noqa: BLE001 - one row must not stop the sweep
+			frappe.db.rollback()
 			frappe.log_error(title="Helcim pending sweep failed", message=str(exc)[:500])
+
+	from helcim_integration.api.webhook import retry_receipts
+
+	retry_receipts()
 
 
 def _due(row, current) -> bool:
@@ -47,5 +67,5 @@ def _due(row, current) -> bool:
 	if status == "Timed Out":
 		age = time_diff_in_seconds(current, get_datetime(created))
 		# Keep looking for a late approval for a day, then leave the row for a manager.
-		return age <= 24 * 3600 and since_poll >= 60
+		return age <= TIMED_OUT_WATCH_HOURS * 3600 and since_poll >= 60
 	return False

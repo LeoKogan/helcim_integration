@@ -4,7 +4,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "links": [],
- "modified": "2026-12-12 00:00:00.000000",
+ "modified": "2026-12-14 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Helcim Integration",
  "owner": "Administrator",
@@ -34,7 +34,9 @@
   "webhook_id",
   "event_type",
   "outcome",
-  "detail"
+  "attempts",
+  "detail",
+  "payload"
  ],
  "fields": [
   {
@@ -65,6 +67,21 @@
    "fieldtype": "Small Text",
    "fieldname": "detail",
    "label": "Detail"
+  },
+  {
+   "fieldtype": "Int",
+   "fieldname": "attempts",
+   "label": "Attempts",
+   "default": "0",
+   "read_only": 1,
+   "description": "Processing attempts. The minute sweep retries failed or stuck deliveries."
+  },
+  {
+   "fieldtype": "Long Text",
+   "fieldname": "payload",
+   "label": "Payload",
+   "read_only": 1,
+   "description": "Signed webhook body, kept so a failed delivery can be retried. Holds ids only, no card data."
   }
  ]
 }

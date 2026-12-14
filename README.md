@@ -48,7 +48,7 @@ Server methods (the token never goes to the browser):
 
 Hardware purchase, ping, and Interac debit refund do not send `idempotency-key` (Helcim does not document it there). `POST /payment/refund` and `POST /payment/reverse` require a 25–36 character `idempotency-key`. One Pending attempt is allowed per device. Each attempt gets its own `invoiceNumber`.
 
-Interac debit (`cardType` `DB` or `IN`) is refunded on the reader with the original card after the batch is closed. A full return while the batch is still open is a void (`POST /payment/reverse`). Credit-card refunds use `POST /payment/refund` and do not need the customer present.
+Interac debit (`cardType` `DB` or `IN`) is refunded on the reader with the original card after the batch is closed. A full return while the batch is still open is a void (`POST /payment/reverse`). Credit-card refunds use `POST /payment/refund` and do not need the customer present. If a refund or void gets no answer from Helcim (for example a network timeout), its row stays Pending and no further refund or void is allowed on that sale until a manager checks Helcim and sets the row's status. Helcim keeps an idempotency key for only five minutes, so a later retry with a new key could refund the customer twice.
 
 ## Webhook
 
@@ -58,7 +58,7 @@ Helcim rejects deliver URLs that contain the word "helcim". Register:
 https://<your-site>/terminal-payments/webhook
 ```
 
-Subscribe to `cardTransaction` and `terminalCancel`. The handler checks the Svix-style HMAC (`webhook-id.webhook-timestamp.raw body`, key = base64-decoded verifier token), deduplicates on `webhook-id`, and then loads `GET /card-transactions/{id}` before it changes a payment. Helcim retries for about ten hours, so old timestamps are accepted. A failed processing attempt can be retried. A processed id is ignored.
+Subscribe to `cardTransaction` and `terminalCancel`. The handler checks the Svix-style HMAC (`webhook-id.webhook-timestamp.raw body`, key = base64-decoded verifier token), deduplicates on `webhook-id`, and then loads `GET /card-transactions/{id}` before it changes a payment. Helcim retries for about ten hours, so old timestamps are accepted. The signed body is stored on the Helcim Webhook Receipt before it is queued. If processing fails, or the queued job never runs, the minute sweep retries it (up to 10 attempts). A processed id is ignored.
 
 `before_submit` on POS Invoice and Sales Invoice refuses a Helcim tender that is not backed by an Approved Helcim Transaction for that amount. Consolidated Sales Invoices (POS Closing) are checked against the POS Invoices on their items, because ERPNext merges payment rows. Cancel is blocked until the card payment has been refunded or reversed.
 

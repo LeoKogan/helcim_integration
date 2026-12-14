@@ -163,7 +163,10 @@ def test_interac_refund_plan_and_open_batch_void():
 	assert plan_card_return(card_type="MC", is_full_amount=True, batch_closed=False) == "reverse"
 	assert plan_card_return(card_type="DB", is_full_amount=True, batch_closed=False) == "reverse"
 	assert plan_card_return(card_type="DB", is_full_amount=True, batch_closed=True) == "debit_refund"
-	assert plan_card_return(card_type="DB", is_full_amount=False, batch_closed=False) == "debit_refund"
+	# Helcim refunds debit on the reader only after the batch closes.
+	assert plan_card_return(card_type="DB", is_full_amount=False, batch_closed=False) == "debit_wait"
+	assert plan_card_return(card_type="DB", is_full_amount=True, batch_closed=None) == "unknown"
+	assert plan_card_return(card_type="VI", is_full_amount=False, batch_closed=None) == "refund"
 	assert plan_card_return(card_type="VI", is_full_amount=False, batch_closed=True) == "refund"
 	assert plan_card_return(card_type="MC", is_full_amount=True, batch_closed=None) == "unknown"
 
