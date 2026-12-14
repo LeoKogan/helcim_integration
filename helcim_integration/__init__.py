@@ -4,7 +4,7 @@ Importing this package must stay safe in unit tests that do not have Frappe
 installed. The CSRF exemption is installed only when Frappe is importable.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 
 def _install_csrf_exemption():
