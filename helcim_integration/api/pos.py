@@ -698,7 +698,16 @@ def start_purchase(pos_invoice: str, amount: Any, terminal: str | None = None, i
 		frappe.throw(str(exc))
 	device_code = term.get("device_code")
 	# Lock the reader and the invoice until the Pending row is committed, so a
-	# double-click or a second till cannot pass the "already pending" check too.
+	# double-click or a second till has to wait here.
+	# NOTE (review): Frappe web requests run at MariaDB's default REPEATABLE READ,
+	# and the plain SELECTs below read from the snapshot taken at the start of the
+	# request, not from what the first request just committed. The lock alone
+	# therefore does not make the "already pending" check race-free. The real
+	# guards are (a) the unique, required invoice_number on Helcim Transaction:
+	# a second start for the same invoice computes the same number and its insert
+	# fails before Helcim is called, and (b) Helcim refusing a second purchase on
+	# a busy reader (409, handled in _finish_start_error). If a second till on the
+	# same reader ever double-sends, make these re-reads locking (SELECT ... FOR UPDATE).
 	_lock_row("Helcim Terminal", term.get("name"))
 	_lock_row(inv.doctype, inv.name)
 	attempts = _transactions_for_invoice(inv.doctype, inv.name)
