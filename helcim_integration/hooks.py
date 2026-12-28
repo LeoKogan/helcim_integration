@@ -8,6 +8,15 @@ app_logo_url = "/assets/helcim_integration/images/helcim_integration.svg"
 # Standard ERPNext only. Do not add retail, Outlets, or other custom apps.
 required_apps = ["frappe", "erpnext"]
 
+add_to_apps_screen = [
+	{
+		"name": "helcim_integration",
+		"logo": "/assets/helcim_integration/images/helcim_integration.svg",
+		"title": "Helcim Integration",
+		"route": "/app/helcim",
+	}
+]
+
 # Standard Desk Point of Sale page (not the Vue POS Awesome page).
 page_js = {"point-of-sale": "public/js/pos_helcim.js"}
 
