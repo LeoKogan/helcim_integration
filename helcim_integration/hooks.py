@@ -46,3 +46,8 @@ fixtures = [
 
 after_install = "helcim_integration.install.after_install"
 after_migrate = "helcim_integration.install.after_migrate"
+
+# Help menu link for donations
+help_menu = [
+	{"label": "Support on Ko-fi", "url": "https://ko-fi.com/leonardokogan", "target": "_blank"},
+]
