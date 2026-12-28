@@ -10,7 +10,7 @@ def test_hooks_match_the_v16_pos_contract():
 	import helcim_integration
 	from helcim_integration import hooks
 
-	assert helcim_integration.__version__ == "0.1.0"
+	assert helcim_integration.__version__ == "0.1.1"
 	assert hooks.required_apps == ["frappe", "erpnext"]
 	assert hooks.page_js["point-of-sale"].endswith("pos_helcim.js")
 	assert hooks.doc_events["POS Invoice"]["before_submit"].endswith("before_submit")
