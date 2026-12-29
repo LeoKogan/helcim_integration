@@ -41,7 +41,10 @@ def ensure_custom_fields() -> None:
 
 
 def after_install() -> None:
+	from helcim_integration.pos_profiles import add_to_all_profiles
+
 	ensure_custom_fields()
+	add_to_all_profiles()
 
 
 def after_migrate() -> None:

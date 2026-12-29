@@ -78,7 +78,11 @@ Create this as data after install. Do not put it in code, and do not put API tok
 
 The reader must be online, logged in, and in **Paired** mode. Standalone mode returns HTTP 409 and the attempt is cancelled in ERPNext (nothing was charged).
 
-Suggested Mode of Payment: `Helcim Card`, type Bank, with a Mode of Payment Account for the company above. Add that mode to the POS Profile. Do not reuse the Clover mode.
+The app adds the `Helcim Card` Mode of Payment (type Bank) to every POS Profile: on install, on the first migrate after an update, and when a POS Profile is created. It is never the default method. If you take it off a profile, it stays off. If Helcim Settings already names another Mode of Payment, that one is used, and with a Company set there, only that company's profiles get it. Do not reuse the Clover mode.
+
+ERPNext needs an account per company for a payment method. The app uses, in this order, the account of `Credit Card`, the company's Default Bank Account, or a new `Helcim Card` bank account. To keep Helcim's money apart, change the account in the Mode of Payment.
+
+Until Helcim is enabled and has an API token, picking `Helcim Card` at the till shows that Helcim isn't set up yet, and an order with an amount on it can't be completed.
 
 Recommended Helcim token permissions: General Read, Settings Read, Transaction Processing Admin (Admin is required for refund and reverse).
 
@@ -102,7 +106,7 @@ On Frappe Cloud: add the app from Git, validate, deploy the bench group, then in
 ### After install
 
 1. Open **Helcim Settings**. Turn on **Test Mode** until a developer test account is ready. Paste the API token and webhook verifier into the Password fields. Set currency `CAD`, the Helcim Mode of Payment, and the company. Save. The webhook URL is filled from the site host (`host_name` in site config should be the public HTTPS host).
-2. Create the **Helcim Card** Mode of Payment and add it to the POS Profile.
+2. Check that the POS Profile has the **Helcim Card** Mode of Payment, which the app adds, and that its account is right.
 3. Create the **Helcim Terminal** row (table above).
 4. Paste `/terminal-payments/webhook` (full HTTPS URL) into Helcim → All Tools → Integrations → Webhooks.
 5. Open the terminal list and use **Ping** (or the POS **Ping reader** button). The device should show a message. A wrong code is HTTP 404.

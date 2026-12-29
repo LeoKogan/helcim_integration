@@ -45,6 +45,7 @@ from helcim_integration.api.state import (
 	refundable_cents,
 	to_cents,
 )
+from helcim_integration.pos_profiles import not_set_up_message
 
 REFUND_ROLES = {"System Manager", "Accounts Manager", "Sales Manager"}
 CHARGE_ROLES = REFUND_ROLES | {"Sales User"}
@@ -680,8 +681,14 @@ def get_pos_context(pos_invoice: str, invoice_doctype: str = "POS Invoice") -> d
 	"""Tell the POS page which mode, terminals, and open attempt to show. No secrets."""
 	_require_login()
 	settings = _settings(required=False)
-	if not settings or not settings.enabled:
-		return {"enabled": False}
+	message = not_set_up_message(settings)
+	if message:
+		# The page answers with this when the cashier picks the Helcim line.
+		return {
+			"enabled": False,
+			"mode_of_payment": settings.mode_of_payment if settings else None,
+			"message": message,
+		}
 	inv = _load_invoice(invoice_doctype, pos_invoice)
 	_assert_can_charge(inv)
 	terminals = _terminals_for_profile(getattr(inv, "pos_profile", None) or "")

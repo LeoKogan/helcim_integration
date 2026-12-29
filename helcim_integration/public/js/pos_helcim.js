@@ -93,6 +93,11 @@ const helcim_pos = {
 		const $left = $(".payment-container:visible").last().find(".payment-container-left");
 		$("#helcim-charge-bar").remove();
 		$left.removeClass("has-helcim");
+		if ($left.length && this.not_set_up()) {
+			this.intercept_mode_tile($left);
+			this.clear_unpaid_amount();
+			return;
+		}
 		if (!$left.length || !this.context || !this.context.enabled || !this.context.mode_of_payment) {
 			return;
 		}
@@ -138,6 +143,11 @@ const helcim_pos = {
 		this.$bar.find(".helcim-ping").on("click", () => this.ping());
 		this.$bar.find(".helcim-stop").on("click", () => this.stop_waiting());
 		this.show_state();
+	},
+
+	/** The Helcim line is on the register, but Helcim can't take a card yet. */
+	not_set_up() {
+		return !!(this.context && !this.context.enabled && this.context.mode_of_payment);
 	},
 
 	fill_terminals() {
@@ -279,7 +289,22 @@ const helcim_pos = {
 			"click",
 			(event) => {
 				const tile = event.target.closest(".mode-of-payment");
-				if (!tile || !this.context || !this.context.enabled || this.frm.doc.is_return) {
+				if (!tile || !this.context) {
+					return;
+				}
+				if (this.not_set_up()) {
+					if (tile.getAttribute("data-mode") === this.sanitize(this.context.mode_of_payment)) {
+						event.stopImmediatePropagation();
+						event.preventDefault();
+						frappe.msgprint({
+							title: __("Helcim payment"),
+							message: this.context.message,
+							indicator: "orange",
+						});
+					}
+					return;
+				}
+				if (!this.context.enabled || this.frm.doc.is_return) {
 					return;
 				}
 				if (tile.getAttribute("data-mode") === this.sanitize(this.context.mode_of_payment)) {

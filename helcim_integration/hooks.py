@@ -28,6 +28,10 @@ page_renderer = ["helcim_integration.www_router.TerminalPaymentsWebhook"]
 before_request = ["helcim_integration.csrf.prepare_request"]
 
 doc_events = {
+	# Every register offers Helcim. See pos_profiles.py.
+	"POS Profile": {
+		"before_validate": "helcim_integration.pos_profiles.add_to_new_profile",
+	},
 	"POS Invoice": {
 		"before_submit": "helcim_integration.events.before_submit",
 		"before_cancel": "helcim_integration.events.before_cancel",
