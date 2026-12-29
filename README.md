@@ -10,6 +10,7 @@ Version 0.1.0. Currency for the first store is CAD.
 2. Enter cash or other non-card modes as usual. Only the Helcim portion is sent to the reader.
 3. Press **Charge on Helcim**. The reader prompts for tap, chip, or PIN.
 4. When Helcim reports **Approved**, the Helcim payment row is filled in (`amount`, standard `reference_no` = Helcim `transactionId`). Then complete the order.
+   Picking the Helcim line goes to the charge button. Its amount is only filled in after approval, and a sale cannot be completed with another payment while the reader may still charge the card.
 5. A decline, customer cancel, or timeout leaves the invoice as a draft. Retrying creates a new `invoiceNumber`. It does not reuse the previous attempt.
 
 The POS polls every 2 seconds, which is what works on a store LAN where Helcim cannot reach the site. When the public webhook is reachable, the same update is also published over realtime.
@@ -44,7 +45,7 @@ Server methods (the token never goes to the browser):
 `helcim_integration/api/client.py` is the HTTP client. It does not import Frappe. Hosts:
 
 - Production: `https://api.helcim.com/v2`
-- Test mode: `https://api.helcim.test/v2`
+- Test mode: the same host with the test account's token. Without a test token, Test Mode refuses to charge; it never uses the live token.
 
 Hardware purchase, ping, and Interac debit refund do not send `idempotency-key` (Helcim does not document it there). `POST /payment/refund` and `POST /payment/reverse` require a 25–36 character `idempotency-key`. One Pending attempt is allowed per device. Each attempt gets its own `invoiceNumber`.
 
@@ -109,7 +110,9 @@ On Frappe Cloud: add the app from Git, validate, deploy the bench group, then in
 
 Switching to live processing is a new production token with **Test Mode** unchecked. Test cards on a production reader are declined and may incur fees. Do not settle batches from this app. Helcim's default close (5 PM America/Edmonton unless the account says otherwise) is left alone.
 
-Refund and reverse are limited to System Manager, Accounts Manager, and Sales Manager. `Reverse Open Batch On Cancel` is off until someone turns it on.
+To refund at the till, open the sale in **Recent Orders**, press **Return**, then **Refund to card** on the payment screen. The app voids a full amount while the batch is open, refunds a credit card through Helcim, and sends Interac debit to the reader. Part of a debit sale can only be refunded after the batch closes.
+
+Refund and reverse are limited to System Manager, Accounts Manager, and Sales Manager, plus the roles listed under **Roles That May Refund** in Helcim Settings. Anyone who can sell on the POS Profile can charge. `Reverse Open Batch On Cancel` is off until someone turns it on.
 
 The daily reconciliation job flags mismatches on Helcim Transaction and in the **Helcim Reconciliation** report. It does not refund or settle.
 

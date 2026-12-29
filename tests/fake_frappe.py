@@ -27,7 +27,7 @@ class FakeDoc:
 			return self.__dict__[key]
 		return default
 
-	def get_password(self, fieldname):
+	def get_password(self, fieldname, raise_exception=True):
 		return self.get(fieldname) or ""
 
 	def insert(self, ignore_permissions=True):

@@ -16,6 +16,7 @@ import frappe
 from helcim_integration.api.state import (
 	cancellation_decision,
 	evaluate_submission,
+	open_charge_message,
 	plan_card_return,
 	select_supporting_transactions,
 	to_cents,
@@ -38,6 +39,7 @@ _FIELDS = [
 def before_submit(doc, method=None):
 	context = _context(doc)
 	if context is None:
+		_check_open_charge(doc)
 		return
 	result = evaluate_submission(
 		helcim_amount=context["amount"],
@@ -47,6 +49,15 @@ def before_submit(doc, method=None):
 	)
 	if not result.ok:
 		frappe.throw(result.message, title="Helcim payment")
+
+
+def _check_open_charge(doc) -> None:
+	"""Stop a sale from being paid another way while the card may be charged as well."""
+	if _settings_for(doc) is None or getattr(doc, "is_consolidated", 0) or getattr(doc, "is_return", 0):
+		return
+	message = open_charge_message(_fetch(doc.doctype, doc.name))
+	if message:
+		frappe.throw(message, title="Helcim payment")
 
 
 def before_cancel(doc, method=None):

@@ -6,7 +6,6 @@ import pytest
 
 from helcim_integration.api.client import (
 	PROD_BASE_URL,
-	TEST_BASE_URL,
 	HelcimAPIError,
 	HelcimClient,
 	HelcimError,
@@ -58,10 +57,10 @@ def test_auth_header_and_production_host():
 	assert response.data["message"] == "Connected Successfully"
 
 
-def test_test_mode_switches_host():
+def test_test_accounts_use_the_public_host():
 	api, session = client([Response(200, {"message": "ok"})], test_mode=True)
 	api.connection_test()
-	assert session.calls[0]["url"].startswith(TEST_BASE_URL)
+	assert session.calls[0]["url"].startswith("https://api.helcim.com/v2")
 
 
 def test_missing_token_is_rejected():

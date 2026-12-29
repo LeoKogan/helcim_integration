@@ -493,6 +493,25 @@ def evaluate_submission(
 	)
 
 
+def open_charge_message(transactions: Sequence[Mapping[str, Any]]) -> str:
+	"""Why a sale without a Helcim amount can't be completed yet, or an empty string."""
+	for txn in transactions:
+		if txn.get("transaction_type") != PURCHASE:
+			continue
+		status = txn.get("status")
+		if status == APPROVED:
+			return (
+				f"The card was already charged {_fmt(to_cents(txn.get('amount')))} for this sale. "
+				"Open the payment screen again to load that payment."
+			)
+		if status == PENDING or (status == TIMED_OUT and not txn.get("rechecked")):
+			return (
+				"The reader may still charge the card for this sale. Press Recheck and wait for the result "
+				"before taking another payment, so the customer does not pay twice."
+			)
+	return ""
+
+
 def cancellation_decision(
 	*,
 	helcim_amount: Any,

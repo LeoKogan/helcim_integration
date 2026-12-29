@@ -4,7 +4,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "links": [],
- "modified": "2026-12-12 00:00:00.000000",
+ "modified": "2026-12-29 01:10:00.000000",
  "modified_by": "Administrator",
  "module": "Helcim Integration",
  "owner": "Administrator",
@@ -42,6 +42,7 @@
   "column_pos",
   "timeout_seconds",
   "http_timeout_seconds",
+  "refund_roles",
   "auto_reverse_on_cancel",
   "section_webhook",
   "webhook_path",
@@ -60,7 +61,7 @@
    "fieldname": "test_mode",
    "label": "Test Mode",
    "default": "0",
-   "description": "Send calls to https://api.helcim.test/v2 and use the test API token. Leave this off for the live reader."
+   "description": "Use the test API token, from a Helcim developer test account, and never the live one. The reader must be signed in to that test account. Leave this off for the live reader."
   },
   {
    "fieldtype": "Section Break",
@@ -131,6 +132,13 @@
    "default": "30",
    "non_negative": 1,
    "description": "How long one Helcim HTTP call may take. This is not the customer wait."
+  },
+  {
+   "fieldname": "refund_roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Roles That May Refund",
+   "options": "Has Role",
+   "description": "System Manager, Accounts Manager and Sales Manager can always refund or void a card payment. Add the store roles that may do it at the till."
   },
   {
    "fieldtype": "Check",

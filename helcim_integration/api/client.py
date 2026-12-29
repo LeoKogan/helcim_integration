@@ -5,9 +5,10 @@ The Payment Hardware API (Smart Terminal / Card Reader) and the Payment API
 site config, or log the API token. Callers pass the token in from Helcim
 Settings.
 
-Documented hosts:
-  Production: https://api.helcim.com/v2
-  Developer:  https://api.helcim.test/v2
+Host: https://api.helcim.com/v2, for live and developer test accounts alike. The
+API token decides which account is used. Helcim's OpenAPI file also lists
+api.helcim.test, but ".test" names do not exist on the public internet, and
+Helcim's guides send test accounts to api.helcim.com.
 
 Hardware purchase, ping, and in-person debit refund return 202 Accepted when
 the device accepted the request. That is not a payment approval. Payment API
@@ -29,7 +30,7 @@ from typing import Any
 import requests
 
 PROD_BASE_URL = "https://api.helcim.com/v2"
-TEST_BASE_URL = "https://api.helcim.test/v2"
+TEST_BASE_URL = PROD_BASE_URL
 
 # Hardware device codes are four alphanumeric characters (for example AB12).
 DEVICE_CODE_RE = re.compile(r"^[A-Za-z0-9]{4}$")
