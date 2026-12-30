@@ -37,13 +37,16 @@ from helcim_integration.api.state import (
 	decide_timeout,
 	extract_transactions,
 	find_reusable_refund,
+	is_debit_card,
 	make_invoice_number,
 	pick_transaction,
 	plan_card_return,
 	redact_payload,
 	refundable_cents,
+	terminal_timeout,
 	to_cents,
 )
+from helcim_integration.pos_profiles import not_set_up_message
 
 REFUND_ROLES = {"System Manager", "Accounts Manager", "Sales Manager"}
 CHARGE_ROLES = REFUND_ROLES | {"Sales User"}
@@ -64,6 +67,8 @@ _TRANSACTION_FIELDS = [
 	"rechecked",
 	"original_transaction",
 	"webhook_id",
+	"orphan_approval",
+	"error_message",
 ]
 
 
@@ -79,11 +84,21 @@ def _roles() -> set[str]:
 
 def _require_refund_role() -> None:
 	_require_login()
-	if not (_roles() & REFUND_ROLES):
+	if not _can_refund():
 		frappe.throw(
-			"Only a System Manager, Accounts Manager, or Sales Manager can refund or reverse a Helcim payment.",
+			"You cannot refund or reverse a Helcim payment. Ask a manager, or have your role added "
+			"under Roles That May Refund in Helcim Settings.",
 			frappe.PermissionError,
 		)
+
+
+def _can_refund() -> bool:
+	"""The three manager roles, plus the roles chosen in Helcim Settings."""
+	roles = _roles()
+	if roles & REFUND_ROLES:
+		return True
+	settings = _settings(required=False)
+	return bool(roles & {row.get("role") for row in (settings.get("refund_roles") or [])}) if settings else False
 
 
 def _settings(*, required: bool = True):
@@ -98,12 +113,13 @@ def _settings(*, required: bool = True):
 
 
 def _token(settings) -> str:
-	token = ""
+	"""Both tokens go to the same host, so Test Mode must never fall back to the live one."""
 	if settings.test_mode:
-		token = settings.get_password("test_api_token") or ""
-	if not token:
-		token = settings.get_password("api_token") or ""
-	return token
+		token = settings.get_password("test_api_token", raise_exception=False)
+		if not token:
+			frappe.throw("Test Mode is on, but Helcim Settings has no Test API Token.")
+		return token
+	return settings.get_password("api_token", raise_exception=False) or ""
 
 
 def get_client(settings=None) -> HelcimClient:
@@ -136,18 +152,26 @@ def _assert_can_charge(inv) -> None:
 	profile = getattr(inv, "pos_profile", None)
 	if profile and frappe.db.exists("POS Profile User", {"parent": profile, "user": frappe.session.user}):
 		return
-	if "Sales User" in _roles() and frappe.has_permission(inv.doctype, "write", doc=inv.name):
+	open_profile = profile and _open_to_all(profile)
+	if ("Sales User" in _roles() or open_profile) and frappe.has_permission(inv.doctype, "write", doc=inv.name):
 		return
 	frappe.throw("You cannot charge Helcim for this invoice.", frappe.PermissionError)
 
 
+def _open_to_all(pos_profile: str) -> bool:
+	"""ERPNext lets everyone use a POS Profile that lists no users."""
+	return not frappe.db.exists("POS Profile User", {"parent": pos_profile})
+
+
 def _assert_can_use_profile(pos_profile: str | None) -> None:
-	"""Managers, users of the POS Profile, and Sales Users may use its readers."""
+	"""Managers, Sales Users, and anyone who can sell on this POS Profile may use its readers."""
 	_require_login()
 	roles = _roles()
 	if roles & CHARGE_ROLES:
 		return
 	if pos_profile and frappe.db.exists("POS Profile User", {"parent": pos_profile, "user": frappe.session.user}):
+		return
+	if pos_profile and _open_to_all(pos_profile) and frappe.has_permission("Sales Invoice", "create"):
 		return
 	frappe.throw("You cannot use this Helcim terminal.", frappe.PermissionError)
 
@@ -431,7 +455,7 @@ def apply_card_payload(transaction_name: str, payload: dict, webhook_id: str | N
 	if decision.apply_payment and invoice is not None and int(getattr(invoice, "docstatus", 0) or 0) == 0:
 		if doc.transaction_type == PURCHASE and doc.status == APPROVED:
 			_apply_payment_row(invoice, doc)
-		elif doc.transaction_type == REFUND and to_cents(doc.amount) > 0:
+		elif doc.transaction_type in {REFUND, REVERSE} and to_cents(doc.amount) > 0:
 			_apply_refund_row(invoice, doc)
 	frappe.db.commit()
 	_publish(doc, decision.message or doc.status)
@@ -455,7 +479,9 @@ def _mark_original_reversed(reverse_doc) -> None:
 		return
 	original = frappe.get_doc("Helcim Transaction", reverse_doc.original_transaction)
 	original.status = "Reversed"
-	original.reconciliation_status = "Needs Review"
+	if reverse_doc.invoice == original.invoice:
+		# Voided with no return behind it, so the sale itself still has to be cancelled.
+		original.reconciliation_status = "Needs Review"
 	original.save(ignore_permissions=True)
 
 
@@ -554,7 +580,7 @@ def sync_transaction(transaction_name: str, *, force: bool = False):
 	if decide_timeout(
 		current_status=doc.status,
 		age_seconds=age,
-		timeout_seconds=int(settings.timeout_seconds or 120),
+		timeout_seconds=terminal_timeout(settings.timeout_seconds),
 		helcim_has_result=False,
 	):
 		doc.status = TIMED_OUT
@@ -656,8 +682,14 @@ def get_pos_context(pos_invoice: str, invoice_doctype: str = "POS Invoice") -> d
 	"""Tell the POS page which mode, terminals, and open attempt to show. No secrets."""
 	_require_login()
 	settings = _settings(required=False)
-	if not settings or not settings.enabled:
-		return {"enabled": False}
+	message = not_set_up_message(settings)
+	if message:
+		# The page answers with this when the cashier picks the Helcim line.
+		return {
+			"enabled": False,
+			"mode_of_payment": settings.mode_of_payment if settings else None,
+			"message": message,
+		}
 	inv = _load_invoice(invoice_doctype, pos_invoice)
 	_assert_can_charge(inv)
 	terminals = _terminals_for_profile(getattr(inv, "pos_profile", None) or "")
@@ -667,7 +699,7 @@ def get_pos_context(pos_invoice: str, invoice_doctype: str = "POS Invoice") -> d
 		"enabled": True,
 		"mode_of_payment": settings.mode_of_payment,
 		"currency": settings.currency or getattr(inv, "currency", None) or "CAD",
-		"timeout_seconds": int(settings.timeout_seconds or 120),
+		"timeout_seconds": terminal_timeout(settings.timeout_seconds),
 		"terminals": [
 			{
 				"name": row.name if hasattr(row, "name") else row.get("name"),
@@ -680,7 +712,60 @@ def get_pos_context(pos_invoice: str, invoice_doctype: str = "POS Invoice") -> d
 			if (row.is_active if hasattr(row, "is_active") else row.get("is_active"))
 		],
 		"latest": latest,
+		"refund": _refund_context(inv),
 	}
+
+
+def _amount_to_pay(inv) -> float:
+	return flt(getattr(inv, "rounded_total", 0)) or flt(getattr(inv, "grand_total", 0))
+
+
+def _refundable_purchase(inv):
+	"""The card payment behind a return, and how much of it is left to refund."""
+	if not int(getattr(inv, "is_return", 0) or 0) or not getattr(inv, "return_against", None):
+		return None, 0
+	for row in _transactions_for_invoice(inv.doctype, inv.return_against):
+		if row.get("transaction_type") == PURCHASE and row.get("status") in {APPROVED, "Refunded"}:
+			remaining = refundable_cents(row.get("amount"), _child_returns(row.get("name")))
+			if remaining > 0:
+				return row, remaining
+	return None, 0
+
+
+def _refund_context(inv) -> dict | None:
+	purchase, remaining = _refundable_purchase(inv)
+	if not purchase:
+		return None
+	return {
+		"amount": remaining / 100,
+		"card_type": purchase.get("card_type"),
+		"on_reader": is_debit_card(purchase.get("card_type")),
+		"allowed": _can_refund(),
+	}
+
+
+@frappe.whitelist()
+def refund_return(pos_invoice: str, amount: Any, terminal: str | None = None, invoice_doctype: str = "POS Invoice") -> dict:
+	"""Refund the card behind a draft return. A full amount in an open batch is a void."""
+	_require_refund_role()
+	inv = _load_invoice(invoice_doctype, pos_invoice)
+	_assert_can_charge(inv)
+	settings = _settings()
+	_assert_invoice_ready(inv, settings)
+	_lock_row(inv.doctype, inv.name)
+	if any(row.get("status") in {PENDING, "Refunded", "Reversed"} for row in _transactions_for_invoice(inv.doctype, inv.name)):
+		frappe.throw("This return already has a card refund. Recheck it instead of sending another one.")
+	purchase, remaining = _refundable_purchase(inv)
+	if not purchase:
+		frappe.throw("The original sale has no Helcim card payment left to refund.")
+	cents = to_cents(amount)
+	if cents > abs(to_cents(_amount_to_pay(inv))):
+		frappe.throw("The refund is more than this return.")
+	if cents == remaining == to_cents(purchase.get("amount")) and _batch_closed(frappe.get_doc("Helcim Transaction", purchase["name"])) is False:
+		return reverse_transaction(purchase["name"], invoice=inv.name, invoice_doctype=inv.doctype)
+	return refund_transaction(
+		purchase["name"], amount=amount, invoice=inv.name, invoice_doctype=inv.doctype, terminal=terminal
+	)
 
 
 @frappe.whitelist()
@@ -690,8 +775,12 @@ def start_purchase(pos_invoice: str, amount: Any, terminal: str | None = None, i
 	inv = _load_invoice(invoice_doctype, pos_invoice)
 	_assert_can_charge(inv)
 	_assert_invoice_ready(inv, settings)
+	if int(getattr(inv, "is_return", 0) or 0):
+		frappe.throw("This is a return. Refund the card instead of charging it.")
 	charge = money(amount)
-	attempts = _transactions_for_invoice(inv.doctype, inv.name)
+	total = _amount_to_pay(inv)
+	if total and to_cents(charge) > to_cents(total):
+		frappe.throw(f"The charge ({charge:.2f}) is more than the sale ({total:.2f}).")
 	try:
 		term = choose_terminal(_terminals_for_profile(getattr(inv, "pos_profile", None) or ""), terminal)
 	except ValueError as exc:

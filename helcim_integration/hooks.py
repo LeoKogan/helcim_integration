@@ -1,11 +1,21 @@
 app_name = "helcim_integration"
 app_title = "Helcim Integration"
-app_publisher = "Crafted Goods"
+app_publisher = "Nardo"
 app_description = "Helcim card-present terminals for ERPNext POS"
 app_license = "mit"
+app_logo_url = "/assets/helcim_integration/images/helcim_integration.svg"
 
 # Standard ERPNext only. Do not add retail, Outlets, or other custom apps.
 required_apps = ["frappe", "erpnext"]
+
+add_to_apps_screen = [
+	{
+		"name": "helcim_integration",
+		"logo": "/assets/helcim_integration/images/helcim_integration.svg",
+		"title": "Helcim Integration",
+		"route": "/app/helcim",
+	}
+]
 
 # Standard Desk Point of Sale page (not the Vue POS Awesome page).
 page_js = {"point-of-sale": "public/js/pos_helcim.js"}
@@ -18,6 +28,10 @@ page_renderer = ["helcim_integration.www_router.TerminalPaymentsWebhook"]
 before_request = ["helcim_integration.csrf.prepare_request"]
 
 doc_events = {
+	# Every register offers Helcim. See pos_profiles.py.
+	"POS Profile": {
+		"before_validate": "helcim_integration.pos_profiles.add_to_new_profile",
+	},
 	"POS Invoice": {
 		"before_submit": "helcim_integration.events.before_submit",
 		"before_cancel": "helcim_integration.events.before_cancel",
@@ -46,3 +60,11 @@ fixtures = [
 
 after_install = "helcim_integration.install.after_install"
 after_migrate = "helcim_integration.install.after_migrate"
+
+
+# Help menu links
+help_menu = [
+	{"label": "Report Bug", "url": "https://github.com/LeoKogan/helcim_integration/issues/new?template=bug_report.yml", "target": "_blank"},
+	{"label": "Request Feature", "url": "https://github.com/LeoKogan/helcim_integration/issues/new?template=feature_request.yml", "target": "_blank"},
+	{"label": "Support on Ko-fi", "url": "https://ko-fi.com/leonardokogan", "target": "_blank"},
+]

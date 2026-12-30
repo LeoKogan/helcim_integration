@@ -250,7 +250,7 @@ def test_recheck_does_not_undo_a_reversal():
 # 8. permissions ------------------------------------------------------------------------
 
 
-def test_users_without_access_cannot_read_or_recheck_attempts(shop):
+def test_users_without_access_cannot_read_or_recheck_attempts(shop, monkeypatch):
 	frappe, _stub, _invoice = shop
 	from helcim_integration.api.pos import (
 		get_status,
@@ -261,6 +261,7 @@ def test_users_without_access_cannot_read_or_recheck_attempts(shop):
 	_sale()
 	frappe.roles = ["Customer"]
 	frappe.session.user = "someone@example.com"
+	monkeypatch.setattr(frappe, "has_permission", lambda *a, **k: False)
 	for call in (lambda: get_status("HCT-SALE"), lambda: recheck_transaction("HCT-SALE")):
 		with pytest.raises(frappe.PermissionError):
 			call()

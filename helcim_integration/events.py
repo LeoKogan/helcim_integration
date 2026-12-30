@@ -16,10 +16,12 @@ import frappe
 from helcim_integration.api.state import (
 	cancellation_decision,
 	evaluate_submission,
+	open_charge_message,
 	plan_card_return,
 	select_supporting_transactions,
 	to_cents,
 )
+from helcim_integration.pos_profiles import not_set_up_message
 
 _FIELDS = [
 	"name",
@@ -36,8 +38,11 @@ _FIELDS = [
 
 
 def before_submit(doc, method=None):
-	context = _context(doc)
+	# This check also runs while Helcim is off. The payment method is on every register,
+	# and an amount on it would otherwise be recorded without any card being charged.
+	context = _context(doc, only_enabled=False)
 	if context is None:
+		_check_open_charge(doc)
 		return
 	result = evaluate_submission(
 		helcim_amount=context["amount"],
@@ -46,7 +51,19 @@ def before_submit(doc, method=None):
 		is_consolidated=context["is_consolidated"],
 	)
 	if not result.ok:
-		frappe.throw(result.message, title="Helcim payment")
+		message = result.message
+		if not context["is_return"] and not context["transactions"]:
+			message = not_set_up_message(context["settings"]) or message
+		frappe.throw(message, title="Helcim payment")
+
+
+def _check_open_charge(doc) -> None:
+	"""Stop a sale from being paid another way while the card may be charged as well."""
+	if _settings_for(doc) is None or getattr(doc, "is_consolidated", 0) or getattr(doc, "is_return", 0):
+		return
+	message = open_charge_message(_fetch(doc.doctype, doc.name))
+	if message:
+		frappe.throw(message, title="Helcim payment")
 
 
 def before_cancel(doc, method=None):
@@ -85,8 +102,8 @@ def before_cancel(doc, method=None):
 	frappe.throw(decision["message"], title="Helcim payment")
 
 
-def _context(doc):
-	settings = _settings_for(doc)
+def _context(doc, only_enabled=True):
+	settings = _settings_for(doc, only_enabled)
 	if settings is None:
 		return None
 	amount = _helcim_amount(doc, settings.mode_of_payment)
@@ -103,6 +120,7 @@ def _context(doc):
 		referenced_pos_invoices=pos_invoices,
 	)
 	return {
+		"settings": settings,
 		"amount": amount,
 		"transactions": supporting,
 		"is_return": bool(getattr(doc, "is_return", 0)),
@@ -111,11 +129,11 @@ def _context(doc):
 	}
 
 
-def _settings_for(doc):
+def _settings_for(doc, only_enabled=True):
 	if not frappe.db.exists("DocType", "Helcim Settings"):
 		return None
 	settings = frappe.get_single("Helcim Settings")
-	if not settings.enabled or not settings.mode_of_payment:
+	if not settings.mode_of_payment or (only_enabled and not settings.enabled):
 		return None
 	company = getattr(doc, "company", None)
 	if settings.company and company and settings.company != company:
