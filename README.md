@@ -23,7 +23,7 @@ If the wait times out and Helcim later approves, the payment is applied to the d
 
 | DocType | Role |
 |---|---|
-| Helcim Settings | Single. Test mode, API tokens, webhook verifier, currency, Mode of Payment, timeout (default 120 seconds). |
+| Helcim Settings | Single. Test mode, API tokens, webhook verifier, currency, Mode of Payment, timeout (default 30 seconds). |
 | Helcim Terminal | Maps a 4-character device code to a POS Profile. Nickname, model, active, default. |
 | Helcim Transaction | One row per attempt. Status: Pending, Approved, Declined, Cancelled, Timed Out, Refunded, Reversed. |
 | Helcim Webhook Receipt | Deduplicates Helcim `webhook-id` deliveries. |

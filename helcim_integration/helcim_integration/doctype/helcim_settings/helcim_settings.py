@@ -14,7 +14,7 @@ class HelcimSettings(Document):
 			frappe.throw("The Helcim webhook path must not contain the word Helcim.")
 		self.webhook_url = frappe.utils.get_url(self.webhook_path)
 		if int(self.timeout_seconds or 0) <= 0:
-			self.timeout_seconds = 120
+			self.timeout_seconds = 30
 		if int(self.http_timeout_seconds or 0) <= 0:
 			self.http_timeout_seconds = 30
 		self.currency = (self.currency or "CAD").upper()

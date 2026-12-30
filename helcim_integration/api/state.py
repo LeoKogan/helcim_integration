@@ -302,11 +302,20 @@ def decide_poll_update(
 	return ApplyDecision(new_status=current_status)
 
 
+DEFAULT_TERMINAL_TIMEOUT_SECONDS = 30
+
+
+def terminal_timeout(value) -> int:
+	"""Use the configured card wait, or 30 seconds when it is empty or invalid."""
+	seconds = int(value or 0)
+	return seconds if seconds > 0 else DEFAULT_TERMINAL_TIMEOUT_SECONDS
+
+
 def decide_timeout(*, current_status: str, age_seconds: float, timeout_seconds: int, helcim_has_result: bool) -> bool:
 	"""True when a Pending attempt with no Helcim result should become Timed Out."""
 	if current_status != PENDING or helcim_has_result:
 		return False
-	limit = int(timeout_seconds or 120)
+	limit = terminal_timeout(timeout_seconds)
 	return age_seconds >= limit
 
 

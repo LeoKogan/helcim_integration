@@ -43,6 +43,7 @@ from helcim_integration.api.state import (
 	plan_card_return,
 	redact_payload,
 	refundable_cents,
+	terminal_timeout,
 	to_cents,
 )
 from helcim_integration.pos_profiles import not_set_up_message
@@ -579,7 +580,7 @@ def sync_transaction(transaction_name: str, *, force: bool = False):
 	if decide_timeout(
 		current_status=doc.status,
 		age_seconds=age,
-		timeout_seconds=int(settings.timeout_seconds or 120),
+		timeout_seconds=terminal_timeout(settings.timeout_seconds),
 		helcim_has_result=False,
 	):
 		doc.status = TIMED_OUT
@@ -698,7 +699,7 @@ def get_pos_context(pos_invoice: str, invoice_doctype: str = "POS Invoice") -> d
 		"enabled": True,
 		"mode_of_payment": settings.mode_of_payment,
 		"currency": settings.currency or getattr(inv, "currency", None) or "CAD",
-		"timeout_seconds": int(settings.timeout_seconds or 120),
+		"timeout_seconds": terminal_timeout(settings.timeout_seconds),
 		"terminals": [
 			{
 				"name": row.name if hasattr(row, "name") else row.get("name"),
