@@ -34,6 +34,16 @@ def _webshop_return_url(pr) -> str | None:
 	return None
 
 
+def helcim_invoice_number(name: str) -> str:
+	"""Helcim rejects some invoice numbers (HTTP 400 "Invalid Invoice Number").
+
+	Payment Request names such as ACC-PRQ-2026-00004 are sent without hyphens,
+	the same way the POS builds its Helcim invoice numbers, and kept to 20 characters.
+	"""
+	cleaned = "".join(ch for ch in (name or "") if ch.isalnum()) or "ORDER"
+	return cleaned[-20:]
+
+
 def _log(title: str, detail: str) -> None:
 	frappe.log_error(title=title, message=detail)
 
@@ -222,7 +232,7 @@ def initialize_checkout(payment_request: str | None = None, **kwargs):
 		response = get_client(settings).initialize_helcim_pay(
 			amount=amount,
 			currency=currency,
-			invoice_number=name,
+			invoice_number=helcim_invoice_number(name),
 			payment_method="cc",
 		)
 	except (HelcimAPIError, HelcimError) as exc:
