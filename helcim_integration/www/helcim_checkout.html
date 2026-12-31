@@ -4,15 +4,30 @@
 
 {%- block page_content -%}
 <div class="page-card" id="helcim-online-checkout"
-	data-payment-request="{{ payment_request }}">
+	data-payment-request="{{ payment_request }}"
+	data-can-pay="{{ 1 if can_pay else 0 }}"
+	data-return-url="{{ return_url }}"
+	data-return-label="{{ return_label }}"
+	data-unavailable-message="{{ unavailable_message }}"
+	data-insecure-message="{{ insecure_message }}">
 	<div class="page-card-head">
 		<span class="indicator blue">{{ _("Card payment") }}</span>
 	</div>
+	{% if can_pay %}
 	<p id="helcim-online-status">{{ _("Preparing a secure card payment…") }}</p>
 	<p class="text-muted small">{{ _("Card details are entered in Helcim's payment window. This site never sees the card number.") }}</p>
 	<button class="btn btn-primary btn-sm hidden" id="helcim-online-retry" type="button">
 		{{ _("Try again") }}
 	</button>
+	<p class="hidden" id="helcim-online-return">
+		<a href="{{ return_url }}">{{ _(return_label) }}</a>
+	</p>
+	{% else %}
+	<p id="helcim-online-status">{{ _(message) }}</p>
+	<p id="helcim-online-return">
+		<a href="{{ return_url }}">{{ _(return_label) }}</a>
+	</p>
+	{% endif %}
 </div>
 <style>
 {% include "templates/styles/card_style.css" %}
@@ -20,15 +35,26 @@
 {%- endblock -%}
 
 {% block script %}
-<script src="https://secure.helcim.app/helcim-pay/services/start.js"></script>
+{% if can_pay %}
 <script>
 (function () {
 	const root = document.getElementById("helcim-online-checkout");
 	const statusEl = document.getElementById("helcim-online-status");
 	const retryBtn = document.getElementById("helcim-online-retry");
+	const returnEl = document.getElementById("helcim-online-return");
 	const paymentRequest = (root && root.getAttribute("data-payment-request")) || "";
+	const returnUrl = (root && root.getAttribute("data-return-url")) || "/shop";
+	const unavailableMessage = (root && root.getAttribute("data-unavailable-message"))
+		|| "We couldn't open the card payment window. Please contact us or pay in store.";
+	const insecureMessage = (root && root.getAttribute("data-insecure-message"))
+		|| "Online card payment isn't available on this connection. Please contact us or pay in store.";
+	const INIT_TIMEOUT_MS = 15000;
+	const SCRIPT_TIMEOUT_MS = 8000;
+	const IFRAME_TIMEOUT_MS = 10000;
 	let checkoutToken = "";
 	let listening = false;
+	let blocked = false;
+	let iframeTimer = null;
 
 	function setStatus(text) {
 		if (statusEl) statusEl.textContent = text;
@@ -36,6 +62,46 @@
 
 	function showRetry() {
 		if (retryBtn) retryBtn.classList.remove("hidden");
+	}
+
+	function hideRetry() {
+		if (retryBtn) retryBtn.classList.add("hidden");
+	}
+
+	function showReturnLink() {
+		if (!returnEl) return;
+		const link = returnEl.querySelector("a");
+		if (link) link.setAttribute("href", returnUrl);
+		returnEl.classList.remove("hidden");
+	}
+
+	function noteUnavailable(reason) {
+		if (!(window.frappe && frappe.call)) return;
+		frappe.call({
+			method: "helcim_integration.api.online.note_checkout_unavailable",
+			args: { payment_request: paymentRequest, reason: reason },
+			callback: function () {},
+			error: function () {}
+		});
+	}
+
+	function showUnavailable(message, reason) {
+		if (blocked) return;
+		blocked = true;
+		if (iframeTimer) {
+			clearTimeout(iframeTimer);
+			iframeTimer = null;
+		}
+		hideRetry();
+		setStatus(message);
+		showReturnLink();
+		noteUnavailable(reason);
+	}
+
+	function pageAllowsHelcim() {
+		if (window.location.protocol === "https:") return true;
+		const host = (window.location.hostname || "").toLowerCase();
+		return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
 	}
 
 	function parseMessage(eventMessage) {
@@ -46,9 +112,19 @@
 		return {};
 	}
 
+	function helcimFrame() {
+		return document.querySelector(
+			"iframe[src*='helcim'], iframe[id*='helcim'], iframe[name*='helcim'], iframe[id*='Helcim']"
+		);
+	}
+
 	function onHelcimMessage(event) {
 		if (!event || !event.data || !checkoutToken) return;
 		if (event.data.eventName !== "helcim-pay-js-" + checkoutToken) return;
+		if (iframeTimer) {
+			clearTimeout(iframeTimer);
+			iframeTimer = null;
+		}
 
 		if (event.data.eventStatus === "ABORTED") {
 			setStatus("{{ _("The card payment was declined or cancelled. You can try again.") }}");
@@ -88,10 +164,20 @@
 		});
 	}
 
+	function watchIframe() {
+		if (iframeTimer) clearTimeout(iframeTimer);
+		iframeTimer = setTimeout(function () {
+			iframeTimer = null;
+			if (blocked) return;
+			if (!helcimFrame()) {
+				showUnavailable(unavailableMessage, "iframe");
+			}
+		}, IFRAME_TIMEOUT_MS);
+	}
+
 	function openModal() {
 		if (!checkoutToken || typeof appendHelcimPayIframe !== "function") {
-			setStatus("{{ _("The Helcim payment window could not be loaded.") }}");
-			showRetry();
+			showUnavailable(unavailableMessage, "script");
 			return;
 		}
 		if (!listening) {
@@ -100,36 +186,83 @@
 		}
 		appendHelcimPayIframe(checkoutToken);
 		setStatus("{{ _("Enter the card in the Helcim window.") }}");
+		watchIframe();
+	}
+
+	function loadHelcimScript(done) {
+		if (typeof appendHelcimPayIframe === "function") {
+			done(true);
+			return;
+		}
+		let settled = false;
+		const finish = function (ok) {
+			if (settled) return;
+			settled = true;
+			done(ok);
+		};
+		const timer = setTimeout(function () { finish(false); }, SCRIPT_TIMEOUT_MS);
+		const script = document.createElement("script");
+		script.src = "https://secure.helcim.app/helcim-pay/services/start.js";
+		script.onload = function () {
+			clearTimeout(timer);
+			finish(typeof appendHelcimPayIframe === "function");
+		};
+		script.onerror = function () {
+			clearTimeout(timer);
+			finish(false);
+		};
+		document.head.appendChild(script);
 	}
 
 	function startCheckout() {
-		if (retryBtn) retryBtn.classList.add("hidden");
+		if (blocked) return;
+		hideRetry();
+		if (returnEl) returnEl.classList.add("hidden");
+		if (!pageAllowsHelcim()) {
+			showUnavailable(insecureMessage, "insecure");
+			return;
+		}
 		if (!paymentRequest) {
 			setStatus("{{ _("This payment link is missing the Payment Request.") }}");
+			showReturnLink();
 			return;
 		}
 		setStatus("{{ _("Preparing a secure card payment…") }}");
-		frappe.call({
-			method: "helcim_integration.api.online.initialize_checkout",
-			args: { payment_request: paymentRequest },
-			callback: function (r) {
-				const payload = (r && r.message) || {};
-				if (payload.redirect_to) {
-					window.location.href = payload.redirect_to;
-					return;
-				}
-				checkoutToken = payload.checkout_token || "";
-				if (!checkoutToken) {
-					setStatus(payload.message || "{{ _("Could not start the card payment.") }}");
-					showRetry();
-					return;
-				}
-				openModal();
-			},
-			error: function () {
-				setStatus("{{ _("Could not start the card payment.") }}");
-				showRetry();
+		loadHelcimScript(function (loaded) {
+			if (blocked) return;
+			if (!loaded) {
+				showUnavailable(unavailableMessage, "script");
+				return;
 			}
+			let timedOut = false;
+			const timer = setTimeout(function () {
+				timedOut = true;
+				showUnavailable(unavailableMessage, "timeout");
+			}, INIT_TIMEOUT_MS);
+			frappe.call({
+				method: "helcim_integration.api.online.initialize_checkout",
+				args: { payment_request: paymentRequest },
+				callback: function (r) {
+					if (timedOut || blocked) return;
+					clearTimeout(timer);
+					const payload = (r && r.message) || {};
+					if (payload.redirect_to) {
+						window.location.href = payload.redirect_to;
+						return;
+					}
+					checkoutToken = payload.checkout_token || "";
+					if (!checkoutToken) {
+						showUnavailable(unavailableMessage, "initialize");
+						return;
+					}
+					openModal();
+				},
+				error: function () {
+					if (timedOut || blocked) return;
+					clearTimeout(timer);
+					showUnavailable(unavailableMessage, "initialize");
+				}
+			});
 		});
 	}
 
@@ -141,4 +274,5 @@
 	}
 })();
 </script>
+{% endif %}
 {% endblock %}

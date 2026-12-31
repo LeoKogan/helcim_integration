@@ -9,7 +9,7 @@ hash, amount, and currency, then marks the Payment Request paid through
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import frappe
 from frappe.utils import add_to_date, get_url, now_datetime
@@ -20,6 +20,28 @@ from helcim_integration.gateway import GATEWAY_NAME, SETTINGS_DOCTYPE, register_
 
 CHECKOUT_DOCTYPE = "Helcim Online Checkout"
 SESSION_MINUTES = 60
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+SHOPPER_MESSAGES = {
+	"insecure": (
+		"Online card payment isn't available on this connection. "
+		"Please contact us or pay in store."
+	),
+	"not_configured": (
+		"Online card payment isn't available right now. "
+		"Please contact us or pay in store."
+	),
+	"unavailable": (
+		"We couldn't open the card payment window. "
+		"Please contact us or pay in store."
+	),
+}
+CLIENT_UNAVAILABLE_REASONS = {
+	"script": "HelcimPay.js script did not load",
+	"timeout": "Helcim checkout initialization timed out",
+	"iframe": "Helcim payment iframe did not load",
+	"initialize": "Helcim checkout initialization failed",
+	"insecure": "Checkout page is not served over HTTPS",
+}
 
 
 def _webshop_return_url(pr) -> str | None:
@@ -74,6 +96,125 @@ def _require_enabled(settings) -> None:
 		frappe.throw("Helcim online card payments are not enabled.")
 	if not _api_token(settings):
 		frappe.throw("Helcim online API token is not set.")
+
+
+def _current_request():
+	request = getattr(frappe, "request", None)
+	if request is None:
+		local = getattr(frappe, "local", None)
+		request = getattr(local, "request", None) if local is not None else None
+	return request
+
+
+def _request_header(request, name: str) -> str:
+	headers = getattr(request, "headers", None) or {}
+	getter = getattr(headers, "get", None)
+	if not callable(getter):
+		return ""
+	return str(getter(name) or getter(name.lower()) or getter(name.title()) or "")
+
+
+def _hostname(host: str) -> str:
+	text = (host or "").strip().lower()
+	if text.startswith("["):
+		end = text.find("]")
+		if end != -1:
+			return text[1:end]
+	if text.count(":") == 1:
+		return text.split(":", 1)[0]
+	return text
+
+
+def request_allows_helcim_pay(request=None) -> bool:
+	"""HelcimPay.js needs HTTPS, except on localhost for a developer machine."""
+	request = request if request is not None else _current_request()
+	if request is None:
+		return True
+	forwarded = _request_header(request, "X-Forwarded-Proto").split(",")[0].strip().lower()
+	scheme = forwarded or str(getattr(request, "scheme", "") or "").strip().lower()
+	if not scheme and getattr(request, "is_secure", False):
+		scheme = "https"
+	host = (
+		_request_header(request, "X-Forwarded-Host").split(",")[0].strip()
+		or str(getattr(request, "host", "") or "")
+		or _request_header(request, "Host")
+	)
+	if scheme == "https":
+		return True
+	return _hostname(host) in LOCAL_HOSTS
+
+
+def checkout_return_link(payment_request: str | None = None) -> tuple[str, str]:
+	"""Shopper link back to the sales order, or to the shop."""
+	name = (payment_request or "").strip()
+	if name:
+		try:
+			if frappe.db.exists("Payment Request", name):
+				reference = frappe.db.get_value("Payment Request", name, "reference_name")
+				doctype = frappe.db.get_value("Payment Request", name, "reference_doctype")
+				if reference and (not doctype or doctype == "Sales Order"):
+					return f"/orders/{quote(str(reference), safe='')}", "Back to your order"
+		except Exception:
+			_log(
+				"Helcim online checkout return link",
+				f"Could not resolve a return link for Payment Request {name}.",
+			)
+	return "/shop", "Back to the shop"
+
+
+def _blocked_checkout(reason: str, payment_request: str | None = None) -> dict[str, Any]:
+	return_url, return_label = checkout_return_link(payment_request)
+	return {
+		"can_pay": False,
+		"reason": reason,
+		"message": SHOPPER_MESSAGES.get(reason) or SHOPPER_MESSAGES["unavailable"],
+		"return_url": return_url,
+		"return_label": return_label,
+		"unavailable_message": SHOPPER_MESSAGES["unavailable"],
+		"insecure_message": SHOPPER_MESSAGES["insecure"],
+	}
+
+
+def checkout_availability(payment_request: str | None = None) -> dict[str, Any]:
+	"""Server-side flags for the checkout page. Never includes tokens or internals."""
+	name = (payment_request or "").strip()
+	return_url, return_label = checkout_return_link(name)
+	ready = {
+		"can_pay": True,
+		"reason": "",
+		"message": "",
+		"return_url": return_url,
+		"return_label": return_label,
+		"unavailable_message": SHOPPER_MESSAGES["unavailable"],
+		"insecure_message": SHOPPER_MESSAGES["insecure"],
+	}
+	try:
+		if not request_allows_helcim_pay():
+			request = _current_request()
+			scheme = str(getattr(request, "scheme", "") or "") if request is not None else ""
+			host = str(getattr(request, "host", "") or "") if request is not None else ""
+			_log(
+				"Helcim online checkout unavailable",
+				f"Checkout page is not served over HTTPS. scheme={scheme or '(unknown)'} host={host or '(unknown)'}",
+			)
+			return _blocked_checkout("insecure", name)
+		if not frappe.db.exists("DocType", SETTINGS_DOCTYPE):
+			_log("Helcim online checkout unavailable", "Helcim Online Settings is not installed.")
+			return _blocked_checkout("not_configured", name)
+		settings = frappe.get_single(SETTINGS_DOCTYPE)
+		if not int(settings.get("enabled") or 0) or not _api_token(settings):
+			_log(
+				"Helcim online checkout unavailable",
+				"Helcim Online Settings is disabled or missing its API token.",
+			)
+			return _blocked_checkout("not_configured", name)
+	except Exception:
+		_log(
+			"Helcim online checkout unavailable",
+			frappe.get_traceback() if hasattr(frappe, "get_traceback") else "availability check failed",
+		)
+		return _blocked_checkout("not_configured", name)
+	return ready
 
 
 def _payment_request_name(payment_request: str | None = None, **kwargs) -> str:
@@ -199,6 +340,15 @@ def _session_expired(checkout) -> bool:
 @frappe.whitelist(allow_guest=True)
 def initialize_checkout(payment_request: str | None = None, **kwargs):
 	"""Start a HelcimPay.js session. Returns only the checkoutToken."""
+	if not request_allows_helcim_pay():
+		request = _current_request()
+		scheme = str(getattr(request, "scheme", "") or "") if request is not None else ""
+		host = str(getattr(request, "host", "") or "") if request is not None else ""
+		_log(
+			"Helcim online initialize refused",
+			f"Checkout is not served over HTTPS. scheme={scheme or '(unknown)'} host={host or '(unknown)'}",
+		)
+		frappe.throw("Could not start the Helcim card payment.")
 	register_helcim_gateway()
 	settings = _settings()
 	_require_enabled(settings)
@@ -404,3 +554,13 @@ def client_safe_response(payload: dict[str, Any]) -> dict[str, Any]:
 	"""Drop secrets that must never reach the browser."""
 	blocked = {"secret_token", "secretToken", "api_token", "api-token"}
 	return {key: value for key, value in (payload or {}).items() if key not in blocked}
+
+
+@frappe.whitelist(allow_guest=True)
+def note_checkout_unavailable(reason: str | None = None, payment_request: str | None = None, **kwargs):
+	"""Record a shopper-side checkout failure. The browser never sends internals."""
+	code = (reason or kwargs.get("unavailable_reason") or "").strip().lower()
+	detail = CLIENT_UNAVAILABLE_REASONS.get(code, "Helcim checkout was unavailable")
+	name = (payment_request or kwargs.get("reference_docname") or "").strip()
+	_log("Helcim online checkout unavailable", f"{detail}. Payment Request {name or '(none)'}")
+	return client_safe_response({"ok": 1})
