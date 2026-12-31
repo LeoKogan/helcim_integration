@@ -10,8 +10,8 @@ def test_hooks_match_the_v16_pos_contract():
 	import helcim_integration
 	from helcim_integration import hooks
 
-	assert helcim_integration.__version__ == "0.1.1"
-	assert hooks.required_apps == ["frappe", "erpnext"]
+	assert helcim_integration.__version__ == "0.2.0"
+	assert hooks.required_apps == ["frappe", "erpnext", "payments"]
 	assert hooks.page_js["point-of-sale"].endswith("pos_helcim.js")
 	assert hooks.doc_events["POS Invoice"]["before_submit"].endswith("before_submit")
 	assert hooks.doc_events["Sales Invoice"]["before_cancel"].endswith("before_cancel")
@@ -30,6 +30,7 @@ def test_every_json_file_parses_and_fixtures_do_not_copy_reference_no():
 	fieldnames = {row["fieldname"] for row in fixtures}
 	assert "reference_no" not in fieldnames
 	assert "helcim_transaction" in fieldnames
+	assert "helcim_transaction_id" in fieldnames
 	assert all(row["no_copy"] == 1 for row in fixtures)
 
 

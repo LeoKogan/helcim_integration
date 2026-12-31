@@ -1,0 +1,144 @@
+{% extends "templates/web.html" %}
+
+{% block title %}{{ _("Pay by card") }}{% endblock %}
+
+{%- block page_content -%}
+<div class="page-card" id="helcim-online-checkout"
+	data-payment-request="{{ payment_request }}">
+	<div class="page-card-head">
+		<span class="indicator blue">{{ _("Card payment") }}</span>
+	</div>
+	<p id="helcim-online-status">{{ _("Preparing a secure card payment…") }}</p>
+	<p class="text-muted small">{{ _("Card details are entered in Helcim's payment window. This site never sees the card number.") }}</p>
+	<button class="btn btn-primary btn-sm hidden" id="helcim-online-retry" type="button">
+		{{ _("Try again") }}
+	</button>
+</div>
+<style>
+{% include "templates/styles/card_style.css" %}
+</style>
+{%- endblock -%}
+
+{% block script %}
+<script src="https://secure.helcim.app/helcim-pay/services/start.js"></script>
+<script>
+(function () {
+	const root = document.getElementById("helcim-online-checkout");
+	const statusEl = document.getElementById("helcim-online-status");
+	const retryBtn = document.getElementById("helcim-online-retry");
+	const paymentRequest = (root && root.getAttribute("data-payment-request")) || "";
+	let checkoutToken = "";
+	let listening = false;
+
+	function setStatus(text) {
+		if (statusEl) statusEl.textContent = text;
+	}
+
+	function showRetry() {
+		if (retryBtn) retryBtn.classList.remove("hidden");
+	}
+
+	function parseMessage(eventMessage) {
+		if (eventMessage && typeof eventMessage === "object") return eventMessage;
+		if (typeof eventMessage === "string") {
+			try { return JSON.parse(eventMessage); } catch (e) { return { error: eventMessage }; }
+		}
+		return {};
+	}
+
+	function onHelcimMessage(event) {
+		if (!event || !event.data || !checkoutToken) return;
+		if (event.data.eventName !== "helcim-pay-js-" + checkoutToken) return;
+
+		if (event.data.eventStatus === "ABORTED") {
+			setStatus("{{ _("The card payment was declined or cancelled. You can try again.") }}");
+			showRetry();
+			return;
+		}
+		if (event.data.eventStatus === "HIDE") {
+			setStatus("{{ _("The payment window was closed. You can try again.") }}");
+			showRetry();
+			return;
+		}
+		if (event.data.eventStatus !== "SUCCESS") return;
+
+		setStatus("{{ _("Confirming the payment…") }}");
+		frappe.call({
+			method: "helcim_integration.api.online.complete_checkout",
+			args: {
+				payment_request: paymentRequest,
+				checkout_token: checkoutToken,
+				event_message: typeof event.data.eventMessage === "string"
+					? event.data.eventMessage
+					: JSON.stringify(event.data.eventMessage || {})
+			},
+			callback: function (r) {
+				const payload = (r && r.message) || {};
+				if (payload.redirect_to) {
+					window.location.href = payload.redirect_to;
+					return;
+				}
+				setStatus(payload.message || "{{ _("The payment could not be confirmed.") }}");
+				showRetry();
+			},
+			error: function () {
+				setStatus("{{ _("The payment could not be confirmed. No second charge was recorded.") }}");
+				showRetry();
+			}
+		});
+	}
+
+	function openModal() {
+		if (!checkoutToken || typeof appendHelcimPayIframe !== "function") {
+			setStatus("{{ _("The Helcim payment window could not be loaded.") }}");
+			showRetry();
+			return;
+		}
+		if (!listening) {
+			window.addEventListener("message", onHelcimMessage);
+			listening = true;
+		}
+		appendHelcimPayIframe(checkoutToken);
+		setStatus("{{ _("Enter the card in the Helcim window.") }}");
+	}
+
+	function startCheckout() {
+		if (retryBtn) retryBtn.classList.add("hidden");
+		if (!paymentRequest) {
+			setStatus("{{ _("This payment link is missing the Payment Request.") }}");
+			return;
+		}
+		setStatus("{{ _("Preparing a secure card payment…") }}");
+		frappe.call({
+			method: "helcim_integration.api.online.initialize_checkout",
+			args: { payment_request: paymentRequest },
+			callback: function (r) {
+				const payload = (r && r.message) || {};
+				if (payload.redirect_to) {
+					window.location.href = payload.redirect_to;
+					return;
+				}
+				checkoutToken = payload.checkout_token || "";
+				if (!checkoutToken) {
+					setStatus(payload.message || "{{ _("Could not start the card payment.") }}");
+					showRetry();
+					return;
+				}
+				openModal();
+			},
+			error: function () {
+				setStatus("{{ _("Could not start the card payment.") }}");
+				showRetry();
+			}
+		});
+	}
+
+	if (retryBtn) retryBtn.addEventListener("click", startCheckout);
+	if (window.frappe && frappe.ready) {
+		frappe.ready(startCheckout);
+	} else {
+		document.addEventListener("DOMContentLoaded", startCheckout);
+	}
+})();
+</script>
+{% endblock %}

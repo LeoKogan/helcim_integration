@@ -164,6 +164,26 @@ def test_device_code_and_path_are_rejected_when_unsafe():
 		api.get_card_transaction("10;drop")
 
 
+def test_helcim_pay_initialize_posts_purchase_amount():
+	api, session = client(
+		[Response(200, {"checkoutToken": "chk-not-real", "secretToken": "sec-not-real"})]
+	)
+	response = api.initialize_helcim_pay(amount="1.00", currency="CAD", invoice_number="ACC-PRQ-2026-00001")
+	call = session.calls[0]
+	assert call["method"] == "POST"
+	assert call["url"] == f"{PROD_BASE_URL}/helcim-pay/initialize"
+	assert call["headers"]["api-token"] == TOKEN
+	assert call["json"] == {
+		"paymentType": "purchase",
+		"amount": 1.0,
+		"currency": "CAD",
+		"paymentMethod": "cc",
+		"invoiceNumber": "ACC-PRQ-2026-00001",
+	}
+	assert response.data["checkoutToken"] == "chk-not-real"
+	assert TOKEN not in call["url"]
+
+
 def test_timeout_does_not_include_the_token():
 	import requests
 

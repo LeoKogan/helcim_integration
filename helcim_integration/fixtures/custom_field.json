@@ -27,5 +27,33 @@
   "no_copy": 1,
   "read_only": 1,
   "description": "DB means Interac debit and must be refunded on the reader."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Payment Request",
+  "fieldname": "helcim_transaction_id",
+  "fieldtype": "Data",
+  "insert_after": "payment_url",
+  "is_system_generated": 1,
+  "label": "Helcim Transaction ID",
+  "module": "Helcim Integration",
+  "name": "Payment Request-helcim_transaction_id",
+  "no_copy": 1,
+  "read_only": 1,
+  "description": "HelcimPay.js transactionId for an online card payment."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Payment Entry",
+  "fieldname": "helcim_transaction_id",
+  "fieldtype": "Data",
+  "insert_after": "reference_no",
+  "is_system_generated": 1,
+  "label": "Helcim Transaction ID",
+  "module": "Helcim Integration",
+  "name": "Payment Entry-helcim_transaction_id",
+  "no_copy": 1,
+  "read_only": 1,
+  "description": "HelcimPay.js transactionId for an online card payment."
  }
 ]

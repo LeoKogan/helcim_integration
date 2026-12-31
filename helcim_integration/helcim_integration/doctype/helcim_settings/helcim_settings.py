@@ -18,3 +18,11 @@ class HelcimSettings(Document):
 		if int(self.http_timeout_seconds or 0) <= 0:
 			self.http_timeout_seconds = 30
 		self.currency = (self.currency or "CAD").upper()
+
+	def validate_transaction_currency(self, currency):
+		# payments.utils.get_checkout_url loads "{gateway} Settings". The online
+		# gateway is named Helcim, so that helper lands here. Delegate.
+		return frappe.get_single("Helcim Online Settings").validate_transaction_currency(currency)
+
+	def get_payment_url(self, **kwargs):
+		return frappe.get_single("Helcim Online Settings").get_payment_url(**kwargs)

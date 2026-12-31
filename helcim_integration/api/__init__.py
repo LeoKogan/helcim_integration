@@ -1,1 +1,1 @@
-"""Helcim HTTP client, POS methods, and webhook processing."""
+"""Helcim HTTP client, POS methods, webhook processing, and HelcimPay.js checkout."""
