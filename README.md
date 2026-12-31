@@ -126,6 +126,8 @@ The daily reconciliation job flags mismatches on Helcim Transaction and in the *
 
 A customer paying a webshop order, or a Payment Request email, is sent to `/helcim_checkout`. The server calls `POST https://api.helcim.com/v2/helcim-pay/initialize` for the Payment Request amount and CAD, stores the `secretToken` on **Helcim Online Checkout**, and returns only the `checkoutToken`. The page loads `https://secure.helcim.app/helcim-pay/services/start.js`, opens `appendHelcimPayIframe`, and posts the SUCCESS payload back. The server checks the SHA-256 hash, amount, currency, and that the request is not already paid, then calls the Payment Request `on_payment_authorized` flow (Payment Entry). A second submit does not pay twice.
 
+HelcimPay.js needs HTTPS, except on localhost. If the page is plain HTTP, Helcim Online Settings is off or has no API token, or the payment window does not load, the shopper sees a short message and a link back to the order or `/shop`. Internal errors and tokens stay off that page; details go to the server log.
+
 The in-store **Helcim Settings** token is separate. Do not reuse the terminal token unless that Helcim API Access Configuration is also allowed for HelcimPay.js checkout URLs.
 
 ### Admin setup on a site
@@ -162,7 +164,8 @@ helcim_integration/
   api/helcim_pay.py         # response hash, no Frappe
   api/webhook.py            # signature, dedupe, apply
   api/state.py              # status rules, split tender, late approval
-  www/helcim_checkout.html  # HelcimPay.js payment page
+  www/helcim_checkout.html  # HelcimPay.js payment page, with a fallback message
+  www/helcim_checkout.py    # can_pay / reason for the checkout page
   tasks/poll_pending.py
   tasks/reconcile.py
   www/terminal-payments/webhook.py

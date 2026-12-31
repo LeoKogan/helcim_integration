@@ -161,6 +161,7 @@ def reset():
 	frappe.local.request_ip = "203.0.113.10"
 	frappe.local.request = None
 	frappe.request = None
+	frappe.form_dict = {}
 	frappe.doctypes = {
 		"Helcim Settings",
 		"Helcim Online Settings",
@@ -203,6 +204,7 @@ def _build():
 	frappe.local = types.SimpleNamespace(request_ip="203.0.113.10", request=None)
 	frappe.flags = types.SimpleNamespace()
 	frappe.request = None
+	frappe.form_dict = {}
 	frappe.utils = _utils_module()
 	frappe.auth = _auth_module()
 
