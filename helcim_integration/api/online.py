@@ -22,6 +22,18 @@ CHECKOUT_DOCTYPE = "Helcim Online Checkout"
 SESSION_MINUTES = 60
 
 
+def _webshop_return_url(pr) -> str | None:
+	"""Thank-you page set by the online shop checkout, if this request came from it."""
+	try:
+		if frappe.get_meta("Payment Request").has_field("webshop_return_url"):
+			url = frappe.db.get_value("Payment Request", pr.name, "webshop_return_url")
+			if url and str(url).startswith("/"):
+				return get_url(url)
+	except Exception:
+		return None
+	return None
+
+
 def _log(title: str, detail: str) -> None:
 	frappe.log_error(title=title, message=detail)
 
@@ -92,10 +104,13 @@ def _assert_payable(pr, settings) -> None:
 
 def _success_redirect(pr) -> str:
 	redirect_to = None
+	shop_return = _webshop_return_url(pr)
 	try:
 		redirect_to = pr.run_method("on_payment_authorized", "Completed")
 	except Exception:
 		_log("Helcim online payment authorization", frappe.get_traceback() if hasattr(frappe, "get_traceback") else "authorization failed")
+	if shop_return:
+		return shop_return
 	if redirect_to:
 		return redirect_to
 	query = urlencode(
@@ -240,6 +255,9 @@ def initialize_checkout(payment_request: str | None = None, **kwargs):
 
 def _paid_redirect(pr) -> str:
 	# Already paid: do not call on_payment_authorized again.
+	shop_return = _webshop_return_url(pr)
+	if shop_return:
+		return shop_return
 	try:
 		cart_settings = frappe.get_doc("Webshop Settings")
 		if cart_settings.get("enabled"):
