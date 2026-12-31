@@ -1,12 +1,12 @@
 app_name = "helcim_integration"
 app_title = "Helcim Integration"
 app_publisher = "Nardo"
-app_description = "Helcim card-present terminals for ERPNext POS"
+app_description = "Helcim card-present terminals for ERPNext POS and HelcimPay.js online checkout"
 app_license = "mit"
 app_logo_url = "/assets/helcim_integration/images/helcim_integration.svg"
 
 # Standard ERPNext only. Do not add retail, Outlets, or other custom apps.
-required_apps = ["frappe", "erpnext"]
+required_apps = ["frappe", "erpnext", "payments"]
 
 add_to_apps_screen = [
 	{

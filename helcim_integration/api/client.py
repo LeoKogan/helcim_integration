@@ -227,6 +227,30 @@ class HelcimClient:
 		code = validate_device_code(device_code)
 		return self.request("GET", f"/devices/{code}/ping")
 
+	def initialize_helcim_pay(
+		self,
+		*,
+		amount: Any,
+		currency: str,
+		invoice_number: str | None = None,
+		payment_method: str = "cc",
+	) -> HelcimResponse:
+		"""``POST /helcim-pay/initialize``. Returns checkoutToken and secretToken.
+
+		Must be called from the server. The secretToken stays on the server and
+		is used later to verify the HelcimPay.js response hash. Card payments
+		only (``paymentMethod`` ``cc``).
+		"""
+		body: dict[str, Any] = {
+			"paymentType": "purchase",
+			"amount": money(amount),
+			"currency": (currency or "CAD").upper(),
+			"paymentMethod": payment_method or "cc",
+		}
+		if invoice_number:
+			body["invoiceNumber"] = _require_invoice_number(invoice_number)
+		return self.request("POST", "/helcim-pay/initialize", json_body=body)
+
 	def start_purchase(
 		self,
 		device_code: str,
