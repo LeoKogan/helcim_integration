@@ -103,7 +103,7 @@ def test_initialize_posts_exact_amount_and_hides_secrets(site):
 	assert API_TOKEN not in json.dumps(result)
 	assert stub.calls[0]["amount"] == 1.0
 	assert stub.calls[0]["currency"] == "CAD"
-	assert stub.calls[0]["invoice_number"] == PR
+	assert "invoice_number" not in stub.calls[0]
 	checkout = frappe.get_doc("Helcim Online Checkout", "HOC-000001")
 	assert checkout.secret_token == SECRET
 	assert checkout.payment_request == PR
