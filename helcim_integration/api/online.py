@@ -232,7 +232,6 @@ def initialize_checkout(payment_request: str | None = None, **kwargs):
 		response = get_client(settings).initialize_helcim_pay(
 			amount=amount,
 			currency=currency,
-			invoice_number=helcim_invoice_number(name),
 			payment_method="cc",
 		)
 	except (HelcimAPIError, HelcimError) as exc:
