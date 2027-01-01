@@ -5,7 +5,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "links": [],
- "modified": "2026-12-31 00:00:00.000000",
+ "modified": "2027-01-01 23:50:00.000000",
  "modified_by": "Administrator",
  "module": "Helcim Integration",
  "naming_rule": "By \"Naming Series\" field",
@@ -37,7 +37,7 @@
  "track_changes": 1,
  "name": "Helcim Online Checkout",
  "title_field": "payment_request",
- "search_fields": "payment_request,checkout_token,transaction_id",
+ "search_fields": "payment_request,checkout_token,transaction_id,helcim_invoice_number",
  "field_order": [
   "naming_series",
   "status",
@@ -46,8 +46,10 @@
   "currency",
   "checkout_token",
   "secret_token",
+  "helcim_invoice_number",
   "transaction_id",
   "expires_at",
+  "last_checked_at",
   "error_message"
  ],
  "fields": [
@@ -109,6 +111,14 @@
   },
   {
    "fieldtype": "Data",
+   "fieldname": "helcim_invoice_number",
+   "label": "Helcim Invoice Number",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "Sent to Helcim with this payment, so it can be found again if the shopper closes the page."
+  },
+  {
+   "fieldtype": "Data",
    "fieldname": "transaction_id",
    "label": "Helcim Transaction ID",
    "in_list_view": 1,
@@ -118,6 +128,12 @@
    "fieldtype": "Datetime",
    "fieldname": "expires_at",
    "label": "Expires At"
+  },
+  {
+   "fieldtype": "Datetime",
+   "fieldname": "last_checked_at",
+   "label": "Last Checked At Helcim",
+   "read_only": 1
   },
   {
    "fieldtype": "Small Text",

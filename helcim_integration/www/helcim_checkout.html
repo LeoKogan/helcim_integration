@@ -54,6 +54,7 @@
 	let checkoutToken = "";
 	let listening = false;
 	let blocked = false;
+	let confirming = false;
 	let iframeTimer = null;
 
 	function setStatus(text) {
@@ -126,6 +127,8 @@
 			iframeTimer = null;
 		}
 
+		// Helcim also sends HIDE when its "payment approved" screen is closed.
+		if (confirming) return;
 		if (event.data.eventStatus === "ABORTED") {
 			setStatus("{{ _("The card payment was declined or cancelled. You can try again.") }}");
 			showRetry();
@@ -138,6 +141,7 @@
 		}
 		if (event.data.eventStatus !== "SUCCESS") return;
 
+		confirming = true;
 		setStatus("{{ _("Confirming the payment…") }}");
 		frappe.call({
 			method: "helcim_integration.api.online.complete_checkout",
@@ -154,14 +158,19 @@
 					window.location.href = payload.redirect_to;
 					return;
 				}
-				setStatus(payload.message || "{{ _("The payment could not be confirmed.") }}");
-				showRetry();
+				showUnconfirmed();
 			},
 			error: function () {
-				setStatus("{{ _("The payment could not be confirmed. No second charge was recorded.") }}");
-				showRetry();
+				showUnconfirmed();
 			}
 		});
+	}
+
+	// Helcim said the card was approved, so never invite the shopper to pay again.
+	function showUnconfirmed() {
+		if (typeof removeHelcimPayIframe === "function") removeHelcimPayIframe();
+		setStatus("{{ _("Your card payment went through, but we couldn't update your order yet. Please don't pay again. Contact us if your order doesn't update soon.") }}");
+		showReturnLink();
 	}
 
 	function watchIframe() {
@@ -248,6 +257,11 @@
 					const payload = (r && r.message) || {};
 					if (payload.redirect_to) {
 						window.location.href = payload.redirect_to;
+						return;
+					}
+					if (payload.payment_received) {
+						setStatus(payload.message);
+						showReturnLink();
 						return;
 					}
 					checkoutToken = payload.checkout_token || "";

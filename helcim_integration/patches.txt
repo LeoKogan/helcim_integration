@@ -5,3 +5,4 @@
 # Patches added in this section will be executed after doctypes are migrated
 helcim_integration.patches.v0_2.add_helcim_to_pos_profiles
 helcim_integration.patches.v0_2.set_default_terminal_timeout
+helcim_integration.patches.v0_3.merge_online_settings

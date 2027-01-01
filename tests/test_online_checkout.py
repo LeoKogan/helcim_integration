@@ -82,9 +82,9 @@ def site(monkeypatch):
 	monkeypatch.setattr("helcim_integration.api.online.get_client", lambda settings=None: stub)
 	add_doc(
 		{
-			"doctype": "Helcim Online Settings",
-			"name": "Helcim Online Settings",
-			"enabled": 1,
+			"doctype": "Helcim Settings",
+			"name": "Helcim Settings",
+			"online_enabled": 1,
 			"currency": "CAD",
 			"api_token": API_TOKEN,
 		}
@@ -103,8 +103,8 @@ def test_initialize_posts_exact_amount_and_hides_secrets(site):
 	assert API_TOKEN not in json.dumps(result)
 	assert stub.calls[0]["amount"] == 1.0
 	assert stub.calls[0]["currency"] == "CAD"
-	assert "invoice_number" not in stub.calls[0]
 	checkout = frappe.get_doc("Helcim Online Checkout", "HOC-000001")
+	assert checkout.helcim_invoice_number == stub.calls[0]["invoice_number"]
 	assert checkout.secret_token == SECRET
 	assert checkout.payment_request == PR
 
@@ -162,7 +162,7 @@ def test_double_submit_does_not_pay_twice(site):
 
 def test_disabled_gateway_refuses_initialize(site):
 	frappe, stub = site
-	frappe.get_single("Helcim Online Settings").enabled = 0
+	frappe.get_single("Helcim Settings").online_enabled = 0
 	with pytest.raises(frappe.ValidationError, match="not enabled"):
 		initialize_checkout(PR)
 	assert stub.calls == []

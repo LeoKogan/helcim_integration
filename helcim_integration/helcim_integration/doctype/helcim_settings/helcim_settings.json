@@ -4,7 +4,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "links": [],
- "modified": "2026-12-29 19:40:00.000000",
+ "modified": "2027-01-01 23:50:00.000000",
  "modified_by": "Administrator",
  "module": "Helcim Integration",
  "owner": "Administrator",
@@ -30,6 +30,7 @@
  "issingle": 1,
  "field_order": [
   "enabled",
+  "online_enabled",
   "test_mode",
   "section_credentials",
   "api_token",
@@ -44,6 +45,10 @@
   "http_timeout_seconds",
   "refund_roles",
   "auto_reverse_on_cancel",
+  "section_online",
+  "online_api_token",
+  "column_online",
+  "checkout_url",
   "section_webhook",
   "webhook_path",
   "webhook_url"
@@ -52,16 +57,23 @@
   {
    "fieldtype": "Check",
    "fieldname": "enabled",
-   "label": "Enabled",
+   "label": "Enabled at the Register",
    "default": "0",
-   "description": "Master switch. While it is off, the till refuses the Helcim payment method, so no card payment is recorded by mistake."
+   "description": "Card readers at the till. While this is off, the till refuses the Helcim payment method, so no card payment is recorded by mistake."
+  },
+  {
+   "fieldtype": "Check",
+   "fieldname": "online_enabled",
+   "label": "Enabled in the Online Shop",
+   "default": "0",
+   "description": "Card payments on the website, for shop orders and Payment Requests. Works with or without the register switch."
   },
   {
    "fieldtype": "Check",
    "fieldname": "test_mode",
    "label": "Test Mode",
    "default": "0",
-   "description": "Use the test API token, from a Helcim developer test account, and never the live one. The reader must be signed in to that test account. Leave this off for the live reader."
+   "description": "Use the test API token, from a Helcim developer test account, and never the live one. The reader must be signed in to that test account. The online shop follows this switch too, unless it has its own Online API Token. Leave this off for live payments."
   },
   {
    "fieldtype": "Section Break",
@@ -72,7 +84,7 @@
    "fieldtype": "Password",
    "fieldname": "api_token",
    "label": "API Token",
-   "description": "Production token from Helcim API Access. Transaction Processing must be Admin for refund and reverse. Never put this in Git or site_config."
+   "description": "Used by the register and the online shop. In Helcim, open All Tools > Integrations > API Access Configurations: General Read, Settings Read, Transaction Processing Admin (needed for refunds). For the online shop, also tick the checkout integration box and add this site's address. Never put the token in Git or site_config."
   },
   {
    "fieldtype": "Password",
@@ -97,7 +109,7 @@
    "label": "Currency",
    "default": "CAD",
    "reqd": 1,
-   "description": "Must match the Helcim merchant account currency (e.g. CAD or USD)."
+   "description": "Must match the Helcim merchant account currency (CAD or USD). The register and the online shop both use it."
   },
   {
    "fieldtype": "Link",
@@ -146,6 +158,28 @@
    "label": "Reverse Open Batch On Cancel",
    "default": "0",
    "description": "When a submitted card sale is cancelled and the Helcim batch is still open, void the full amount. Leave off until staff are trained."
+  },
+  {
+   "fieldtype": "Section Break",
+   "fieldname": "section_online",
+   "label": "Online Shop"
+  },
+  {
+   "fieldtype": "Password",
+   "fieldname": "online_api_token",
+   "label": "Online API Token (Optional)",
+   "description": "Leave empty to use the API Token above. If you fill it in, the online shop always uses this token, also in Test Mode. It needs General Read and Transaction Processing Positive Transaction, or payments can't be checked when a shopper closes the page early."
+  },
+  {
+   "fieldtype": "Column Break",
+   "fieldname": "column_online"
+  },
+  {
+   "fieldtype": "Data",
+   "fieldname": "checkout_url",
+   "label": "Checkout URL",
+   "read_only": 1,
+   "description": "Add this HTTPS address to the checkout integration in Helcim's API Access Configuration. It is rebuilt from the site host on save."
   },
   {
    "fieldtype": "Section Break",

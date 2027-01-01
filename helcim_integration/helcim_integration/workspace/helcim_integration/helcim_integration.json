@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\":\"hdr_main\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Helcim Integration</b></span>\",\"col\":12}},{\"id\":\"sc_settings\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Helcim Settings\",\"col\":4}},{\"id\":\"sc_online\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Helcim Online Settings\",\"col\":4}},{\"id\":\"sc_terminal\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Helcim Terminal\",\"col\":4}},{\"id\":\"sc_transactions\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Helcim Transaction\",\"col\":4}}]",
+ "content": "[{\"id\":\"hdr_main\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Helcim Integration</b></span>\",\"col\":12}},{\"id\":\"sc_settings\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Helcim Settings\",\"col\":4}},{\"id\":\"sc_terminal\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Helcim Terminal\",\"col\":4}},{\"id\":\"sc_transactions\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Helcim Transaction\",\"col\":4}}]",
  "creation": "2026-12-28 00:00:00.000000",
  "docstatus": 0,
  "doctype": "Workspace",
@@ -26,16 +26,6 @@
    "label": "Helcim Settings",
    "link_count": 0,
    "link_to": "Helcim Settings",
-   "link_type": "DocType",
-   "onboard": 1,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Helcim Online Settings",
-   "link_count": 0,
-   "link_to": "Helcim Online Settings",
    "link_type": "DocType",
    "onboard": 1,
    "type": "Link"
@@ -70,7 +60,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-28 00:00:00.000000",
+ "modified": "2027-01-01 23:50:00.000000",
  "modified_by": "Administrator",
  "module": "Helcim Integration",
  "name": "Helcim",
@@ -87,13 +77,6 @@
    "doc_view": "",
    "label": "Helcim Settings",
    "link_to": "Helcim Settings",
-   "type": "DocType"
-  },
-  {
-   "color": "green",
-   "doc_view": "",
-   "label": "Helcim Online Settings",
-   "link_to": "Helcim Online Settings",
    "type": "DocType"
   },
   {

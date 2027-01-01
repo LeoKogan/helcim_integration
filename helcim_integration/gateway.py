@@ -9,17 +9,13 @@ from __future__ import annotations
 import frappe
 
 GATEWAY_NAME = "Helcim"
-SETTINGS_DOCTYPE = "Helcim Online Settings"
+SETTINGS_DOCTYPE = "Helcim Settings"
 
 
 def register_helcim_gateway() -> None:
-	"""Create Payment Gateway ``Helcim`` pointing at Helcim Online Settings.
+	"""Create Payment Gateway ``Helcim``, or point an existing one at Helcim Settings.
 
-	``payments.utils.get_checkout_url`` loads ``{gateway} Settings``. This app
-	already has POS ``Helcim Settings``, so the Payment Gateway row stores
-	``gateway_settings`` / ``gateway_controller``. Payment Request uses that
-	controller. ``Helcim Settings.get_payment_url`` delegates to the online
-	settings so the legacy checkout URL helper still works.
+	Payment Request asks that document for the checkout page address.
 	"""
 	if not frappe.db.exists("DocType", "Payment Gateway"):
 		return
