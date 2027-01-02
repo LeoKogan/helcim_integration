@@ -234,12 +234,18 @@ class HelcimClient:
 		currency: str,
 		invoice_number: str | None = None,
 		payment_method: str = "cc",
+		description: str = "Online order",
 	) -> HelcimResponse:
 		"""``POST /helcim-pay/initialize``. Returns checkoutToken and secretToken.
 
 		Must be called from the server. The secretToken stays on the server and
 		is used later to verify the HelcimPay.js response hash. Card payments
 		only (``paymentMethod`` ``cc``).
+
+		``invoice_number`` is a new number of ours. It goes in ``invoiceRequest``,
+		which creates that invoice when the card is approved. The plain
+		``invoiceNumber`` field only accepts an invoice Helcim already has. The
+		line items must add up to the amount.
 		"""
 		body: dict[str, Any] = {
 			"paymentType": "purchase",
@@ -248,7 +254,10 @@ class HelcimClient:
 			"paymentMethod": payment_method or "cc",
 		}
 		if invoice_number:
-			body["invoiceNumber"] = _require_invoice_number(invoice_number)
+			body["invoiceRequest"] = {
+				"invoiceNumber": _require_invoice_number(invoice_number),
+				"lineItems": [{"description": description, "quantity": 1, "price": money(amount)}],
+			}
 		return self.request("POST", "/helcim-pay/initialize", json_body=body)
 
 	def start_purchase(

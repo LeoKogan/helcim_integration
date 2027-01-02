@@ -164,7 +164,6 @@ def reset():
 	frappe.form_dict = {}
 	frappe.doctypes = {
 		"Helcim Settings",
-		"Helcim Online Settings",
 		"Helcim Online Checkout",
 		"Helcim Terminal",
 		"Helcim Transaction",
@@ -224,6 +223,7 @@ def _build():
 	frappe.AuthenticationError = AuthenticationError
 	frappe.PermissionError = PermissionError
 	frappe.DoesNotExistError = DoesNotExistError
+	frappe.QueryDeadlockError = type("QueryDeadlockError", (ValidationError,), {})
 
 	def throw(message, exc=None, title=None):
 		klass = exc or ValidationError
@@ -238,9 +238,11 @@ def _build():
 			return decorator(args[0])
 		return decorator
 
-	def get_doc(doctype, name=None):
+	def get_doc(doctype, name=None, for_update=False):
 		if isinstance(doctype, dict):
 			return FakeDoc(doctype)
+		if for_update:
+			frappe.locks.append((doctype, name))
 		doc = frappe.docs.get((doctype, name))
 		if doc is None:
 			raise DoesNotExistError(f"{doctype} {name} was not found")

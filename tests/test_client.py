@@ -178,7 +178,10 @@ def test_helcim_pay_initialize_posts_purchase_amount():
 		"amount": 1.0,
 		"currency": "CAD",
 		"paymentMethod": "cc",
-		"invoiceNumber": "ACC-PRQ-2026-00001",
+		"invoiceRequest": {
+			"invoiceNumber": "ACC-PRQ-2026-00001",
+			"lineItems": [{"description": "Online order", "quantity": 1, "price": 1.0}],
+		},
 	}
 	assert response.data["checkoutToken"] == "chk-not-real"
 	assert TOKEN not in call["url"]

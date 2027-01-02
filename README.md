@@ -23,9 +23,8 @@ If the wait times out and Helcim later approves, the payment is applied to the d
 
 | DocType | Role |
 |---|---|
-| Helcim Settings | Single. In-store terminal: test mode, API tokens, webhook verifier, currency, Mode of Payment, timeout (default 30 seconds). |
-| Helcim Online Settings | Single. HelcimPay.js: enabled flag, CAD, API token (Password). Registers Payment Gateway `Helcim`. |
-| Helcim Online Checkout | One HelcimPay.js session per Payment Request attempt. Holds `secretToken` on the server only. |
+| Helcim Settings | Single, for the register and the online shop. A switch for each, test mode, API tokens, webhook verifier, currency, Mode of Payment, timeout (default 30 seconds). Registers Payment Gateway `Helcim`. |
+| Helcim Online Checkout | One HelcimPay.js session per Payment Request attempt, with the invoice number sent to Helcim. Holds `secretToken` on the server only. |
 | Helcim Terminal | Maps a 4-character device code to a POS Profile. Nickname, model, active, default. |
 | Helcim Transaction | One row per attempt. Status: Pending, Approved, Declined, Cancelled, Timed Out, Refunded, Reversed. |
 | Helcim Webhook Receipt | Deduplicates Helcim `webhook-id` deliveries. |
@@ -86,7 +85,7 @@ ERPNext needs an account per company for a payment method. The app uses, in this
 
 Until Helcim is enabled and has an API token, picking `Helcim Card` at the till shows that Helcim isn't set up yet, and an order with an amount on it can't be completed.
 
-Recommended Helcim token permissions: General Read, Settings Read, Transaction Processing Admin (Admin is required for refund and reverse).
+Recommended Helcim token permissions: General Read, Settings Read, Transaction Processing Admin (Admin is required for refund and reverse). The same token can serve the online shop if its API Access Configuration also has the checkout integration box ticked, with this site's address.
 
 ## Bench install
 
@@ -126,17 +125,27 @@ The daily reconciliation job flags mismatches on Helcim Transaction and in the *
 
 A customer paying a webshop order, or a Payment Request email, is sent to `/helcim_checkout`. The server calls `POST https://api.helcim.com/v2/helcim-pay/initialize` for the Payment Request amount and CAD, stores the `secretToken` on **Helcim Online Checkout**, and returns only the `checkoutToken`. The page loads `https://secure.helcim.app/helcim-pay/services/start.js`, opens `appendHelcimPayIframe`, and posts the SUCCESS payload back. The server checks the SHA-256 hash, amount, currency, and that the request is not already paid, then calls the Payment Request `on_payment_authorized` flow (Payment Entry). A second submit does not pay twice.
 
-HelcimPay.js needs HTTPS, except on localhost. If the page is plain HTTP, Helcim Online Settings is off or has no API token, or the payment window does not load, the shopper sees a short message and a link back to the order or `/shop`. Internal errors and tokens stay off that page; details go to the server log.
+A shopper can close the page right after paying, so the browser is not the only way a payment is booked. Each attempt sends Helcim its own invoice number (`invoiceRequest`), and the app finds the payment by that number:
 
-The in-store **Helcim Settings** token is separate. Do not reuse the terminal token unless that Helcim API Access Configuration is also allowed for HelcimPay.js checkout URLs.
+- from the `cardTransaction` webhook, at once;
+- from a check every two minutes while the payment window is valid, and hourly for a day, which also works without webhooks;
+- before a new payment window opens for the same request.
+
+Each payment is booked once. A payment that can't be booked (another amount, a cancelled request, an order that was already paid) stays on Helcim Online Checkout as Failed with the reason, goes to the Error Log, and is never refunded automatically. If Helcim refuses the invoice number, the shopper can still pay, but that payment is only booked from the browser.
+
+HelcimPay.js needs HTTPS, except on localhost. If the page is plain HTTP, the online shop is off in Helcim Settings or there is no API token, or the payment window does not load, the shopper sees a short message and a link back to the order or `/shop`. Internal errors and tokens stay off that page; details go to the server log.
+
+The online shop uses the **API Token** in Helcim Settings (or the **Test API Token** in Test Mode). Fill in **Online API Token** only if you want a separate, more limited token for the website. The shop then always uses that one, also in Test Mode.
+
+Updating from a version with **Helcim Online Settings**: migrate moves its switch and token to Helcim Settings and removes the page. Update the Retail Store app at the same time if the site uses its shop.
 
 ### Admin setup on a site
 
 1. Install the `payments` app (and `webshop` for cart checkout). Then install or migrate this app.
-2. Open **Helcim Online Settings**. Paste a HelcimPay.js API token. Leave currency `CAD`. Check **Enabled**. Save. That creates Payment Gateway **Helcim**.
+2. Open **Helcim Settings**. Enter the API token if it is not there yet, check **Enabled in the Online Shop**, and save.
 3. Create a **Payment Gateway Account** for gateway `Helcim`, the company, and the bank or clearing account that should receive online card payments.
 4. In **Webshop Settings**, enable checkout and set **Payment Gateway Account** to that account. Set the payment success URL (Orders, Invoices, or My Account).
-5. In Helcim: All Tools → Integrations → API Access Configurations. Create a configuration, check the HelcimPay.js checkout integration box, and add `https://<your-site>/helcim_checkout` (and the site origin). Recommended restrictions: General No access, Settings No access, Transaction Processing **Positive Transaction**. Domain checks are skipped on Helcim developer test accounts.
+5. In Helcim: All Tools → Integrations → API Access Configurations. Open the configuration of that token, check the HelcimPay.js checkout integration box, and add `https://<your-site>/helcim_checkout` (and the site origin). For a separate online token: General **Read** (to look payments up), Settings No access, Transaction Processing **Positive Transaction**. Domain checks are skipped on Helcim developer test accounts.
 6. For a $1 test: sign in as a website customer, place a $1 order, click **Pay**, and complete the Helcim window with a test card.
 
 The API token is never sent to the browser. Logs do not store card numbers or tokens.

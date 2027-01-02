@@ -16,10 +16,14 @@ def run_daily_reconciliation() -> None:
 	if not frappe.db.exists("DocType", "Helcim Settings"):
 		return
 	settings = frappe.get_single("Helcim Settings")
-	if not settings.enabled:
+	if not settings.enabled and not settings.online_enabled:
 		return
 	from helcim_integration.api.client import HelcimError
-	from helcim_integration.api.pos import get_client
+
+	if settings.enabled:
+		from helcim_integration.api.pos import get_client
+	else:
+		from helcim_integration.api.online import get_client
 
 	date_from = add_days(nowdate(), -2)
 	date_to = nowdate()
@@ -45,6 +49,17 @@ def run_daily_reconciliation() -> None:
 		],
 		limit=1000,
 	)
+	# Online payments are kept on Helcim Online Checkout, not as a Helcim Transaction.
+	online_ids = {
+		str(txn_id)
+		for txn_id in frappe.get_all(
+			"Helcim Online Checkout",
+			filters={"status": "Completed", "transaction_id": ["is", "set"], "modified": [">=", f"{date_from} 00:00:00"]},
+			pluck="transaction_id",
+			limit=0,
+		)
+	}
+	remote_rows = [row for row in remote_rows if str(row.get("transactionId") or "") not in online_ids]
 	issues = reconcile_rows(remote_rows, [dict(row) for row in local_rows])
 	issues = _confirm_missing(get_client(settings), issues)
 	_apply_issues(local_rows, issues)

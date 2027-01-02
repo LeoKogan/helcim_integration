@@ -58,9 +58,9 @@ def site():
 	frappe = install()
 	add_doc(
 		{
-			"doctype": "Helcim Online Settings",
-			"name": "Helcim Online Settings",
-			"enabled": 1,
+			"doctype": "Helcim Settings",
+			"name": "Helcim Settings",
+			"online_enabled": 1,
 			"currency": "CAD",
 			"api_token": API_TOKEN,
 		}
@@ -129,9 +129,9 @@ def test_forwarded_https_can_pay(site):
 	assert checkout_availability(PR)["can_pay"] is True
 
 
-@pytest.mark.parametrize("values", [{"enabled": 0}, {"api_token": ""}])
+@pytest.mark.parametrize("values", [{"online_enabled": 0}, {"api_token": ""}])
 def test_disabled_or_missing_token_cannot_pay(site, values):
-	settings = site.get_single("Helcim Online Settings")
+	settings = site.get_single("Helcim Settings")
 	for field, value in values.items():
 		setattr(settings, field, value)
 	result = checkout_availability(PR)

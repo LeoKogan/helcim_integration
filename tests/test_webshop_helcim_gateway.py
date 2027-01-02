@@ -42,9 +42,9 @@ def shop(monkeypatch):
 	frappe = install()
 	add_doc(
 		{
-			"doctype": "Helcim Online Settings",
-			"name": "Helcim Online Settings",
-			"enabled": 1,
+			"doctype": "Helcim Settings",
+			"name": "Helcim Settings",
+			"online_enabled": 1,
 			"currency": "CAD",
 			"api_token": "fake-api-token",
 		}
@@ -101,18 +101,18 @@ def shop(monkeypatch):
 	return frappe, pr, client, calls
 
 
-def test_token_request_has_no_invoice_number(shop):
+def test_payment_window_asks_helcim_to_create_our_invoice(shop):
 	frappe, _pr, _client, calls = shop
 	result = online.initialize_checkout(PR)
 	assert result == {"checkout_token": TOKEN}
-	assert calls == [
-		{
-			"method": "POST",
-			"path": "/helcim-pay/initialize",
-			"json_body": {"paymentType": "purchase", "amount": 1.05, "currency": "CAD", "paymentMethod": "cc"},
-		}
-	]
-	assert "invoiceNumber" not in calls[0]["json_body"]
+	number = _rows(frappe, "Helcim Online Checkout")[0].helcim_invoice_number
+	assert number.isalnum() and len(number) == 20
+	assert [(call["method"], call["path"]) for call in calls] == [("POST", "/helcim-pay/initialize")]
+	body = calls[0]["json_body"]
+	# The plain invoiceNumber field only takes invoices Helcim already has.
+	assert "invoiceNumber" not in body
+	assert body["invoiceRequest"]["invoiceNumber"] == number
+	assert sum(row["quantity"] * row["price"] for row in body["invoiceRequest"]["lineItems"]) == body["amount"]
 	assert not _rows(frappe, "Payment Entry")
 	assert not _rows(frappe, "Sales Invoice")
 
