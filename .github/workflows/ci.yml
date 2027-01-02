@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, version-16]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quick-tests:
+    name: Quick tests (no site)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      # Every answer from Helcim is made up here: no account, no token and no real payments.
+      - run: pip install "pytest>=8.0" "requests>=2.31.0"
+      - run: python -m pytest -q
