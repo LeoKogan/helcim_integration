@@ -34,6 +34,11 @@ class FakeDoc:
 		frappe = _module()
 		if self.get("doctype") == "Helcim Webhook Receipt":
 			self.name = self.webhook_id
+		elif self.get("doctype") == "Helcim Online Checkout" and not self.get("name"):
+			frappe.counter += 1
+			self.name = f"HOC-{frappe.counter:06d}"
+		elif self.get("doctype") == "Payment Gateway" and not self.get("name"):
+			self.name = self.get("gateway")
 		elif not self.get("name"):
 			frappe.counter += 1
 			self.name = f"HCT-{frappe.counter:06d}"
@@ -47,6 +52,26 @@ class FakeDoc:
 		if self.get("name"):
 			frappe.docs[(self.doctype, self.name)] = self
 		return self
+
+	def db_set(self, fieldname, value=None, update_modified=True):
+		if isinstance(fieldname, dict):
+			for key, item in fieldname.items():
+				setattr(self, key, item)
+		else:
+			setattr(self, fieldname, value)
+		return self.save()
+
+	def reload(self):
+		stored = _module().docs.get((self.doctype, self.name))
+		if stored is not None and stored is not self:
+			self.__dict__.update(stored.__dict__)
+		return self
+
+	def run_method(self, method, *args, **kwargs):
+		fn = getattr(self, method, None)
+		if callable(fn):
+			return fn(*args, **kwargs)
+		return None
 
 	def append(self, fieldname, value):
 		child = value if isinstance(value, FakeDoc) else FakeDoc(value)
@@ -136,8 +161,10 @@ def reset():
 	frappe.local.request_ip = "203.0.113.10"
 	frappe.local.request = None
 	frappe.request = None
+	frappe.form_dict = {}
 	frappe.doctypes = {
 		"Helcim Settings",
+		"Helcim Online Checkout",
 		"Helcim Terminal",
 		"Helcim Transaction",
 		"Helcim Webhook Receipt",
@@ -146,6 +173,11 @@ def reset():
 		"Sales Invoice Payment",
 		"Mode of Payment Account",
 		"POS Profile User",
+		"Payment Request",
+		"Payment Entry",
+		"Payment Entry Reference",
+		"Payment Gateway",
+		"Webshop Settings",
 	}
 
 
@@ -171,6 +203,7 @@ def _build():
 	frappe.local = types.SimpleNamespace(request_ip="203.0.113.10", request=None)
 	frappe.flags = types.SimpleNamespace()
 	frappe.request = None
+	frappe.form_dict = {}
 	frappe.utils = _utils_module()
 	frappe.auth = _auth_module()
 
@@ -190,6 +223,7 @@ def _build():
 	frappe.AuthenticationError = AuthenticationError
 	frappe.PermissionError = PermissionError
 	frappe.DoesNotExistError = DoesNotExistError
+	frappe.QueryDeadlockError = type("QueryDeadlockError", (ValidationError,), {})
 
 	def throw(message, exc=None, title=None):
 		klass = exc or ValidationError
@@ -204,9 +238,11 @@ def _build():
 			return decorator(args[0])
 		return decorator
 
-	def get_doc(doctype, name=None):
+	def get_doc(doctype, name=None, for_update=False):
 		if isinstance(doctype, dict):
 			return FakeDoc(doctype)
+		if for_update:
+			frappe.locks.append((doctype, name))
 		doc = frappe.docs.get((doctype, name))
 		if doc is None:
 			raise DoesNotExistError(f"{doctype} {name} was not found")
@@ -248,6 +284,9 @@ def _build():
 	def log_error(title=None, message=None):
 		frappe.errors.append({"title": title, "message": message})
 
+	def get_traceback():
+		return "traceback"
+
 	def get_request_header(name):
 		request = frappe.request
 		headers = getattr(request, "headers", {}) if request else {}
@@ -266,6 +305,7 @@ def _build():
 	frappe.publish_realtime = publish_realtime
 	frappe.enqueue = enqueue
 	frappe.log_error = log_error
+	frappe.get_traceback = get_traceback
 	frappe.get_request_header = get_request_header
 	frappe.get_meta = get_meta
 	return frappe

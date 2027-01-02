@@ -145,19 +145,22 @@ def retry_receipts(limit: int = 20) -> None:
 
 
 def _process_card_transaction(payload: dict, webhook_id: str | None) -> None:
-	from helcim_integration.api.pos import apply_card_payload, get_client
-	from helcim_integration.api.state import extract_transactions
+	from helcim_integration.api.online import apply_remote_payment, find_checkout
+	from helcim_integration.api.pos import apply_card_payload
 
 	transaction_id = str(payload.get("id") or "").strip()
 	if not transaction_id:
 		raise frappe.ValidationError("cardTransaction webhook did not include an id.")
-	response = get_client().get_card_transaction(transaction_id)
-	remote = response.data if isinstance(response.data, dict) else None
-	rows = extract_transactions(remote)
-	if not rows:
+	remote = _fetch_transaction(transaction_id)
+	if not remote:
 		raise frappe.ValidationError("Helcim did not return the card transaction.")
-	remote = rows[0]
 	local_name = _match_local_row(remote, transaction_id)
+	if not local_name and str(remote.get("type") or "purchase").lower() == "purchase":
+		checkout = find_checkout(remote)
+		if checkout:
+			# An online payment. This books it if the shopper's page never came back.
+			apply_remote_payment(checkout, remote)
+			return
 	if not local_name and str(remote.get("type") or "").lower() in {"refund", "reverse"}:
 		# Our refund or void row gets its Helcim id when the API call returns,
 		# which can be after this webhook. Fail so the retry sweep tries again.
@@ -169,6 +172,25 @@ def _process_card_transaction(payload: dict, webhook_id: str | None) -> None:
 		_remember_unknown(remote, webhook_id)
 		return
 	apply_card_payload(local_name, remote, webhook_id=webhook_id)
+
+
+def _fetch_transaction(transaction_id: str) -> dict | None:
+	"""Read the record with the register's token, and with the online shop's if that one can't."""
+	from helcim_integration.api import online, pos
+	from helcim_integration.api.client import HelcimError
+	from helcim_integration.api.state import extract_transactions
+
+	settings = frappe.get_single("Helcim Settings")
+	online_on = int(settings.get("online_enabled") or 0)
+	if settings.enabled or not online_on:
+		try:
+			rows = extract_transactions(pos.get_client().get_card_transaction(transaction_id).data)
+			if rows:
+				return rows[0]
+		except (HelcimError, frappe.ValidationError):
+			if not online_on:
+				raise
+	return online.fetch_transaction(transaction_id) if online_on else None
 
 
 _REMOTE_TYPE_TO_LOCAL = {"purchase": "Purchase", "refund": "Refund", "reverse": "Reverse"}
@@ -242,7 +264,7 @@ def _remember_unknown(remote: dict, webhook_id: str | None) -> None:
 			"webhook_id": webhook_id,
 			"orphan_approval": 1,
 			"reconciliation_status": "Orphan On Helcim",
-			"error_message": "Helcim approved a charge that no POS attempt started. Do not auto-refund it.",
+			"error_message": "Helcim approved a charge that no register sale or online order started. Do not auto-refund it.",
 			"raw_response": redact_payload(remote),
 		}
 	)

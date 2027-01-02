@@ -1,8 +1,8 @@
 # Helcim Integration
 
-Card-present payments for **ERPNext v16** Point of Sale, using Helcim's Payment Hardware API (Smart Terminal / Card Reader Gen 3). The app depends only on Frappe and ERPNext. It does not import retail, outlet, or other custom apps. Each till is a **Helcim Terminal** row linked to a standard **POS Profile**.
+Card-present payments for **ERPNext v16** Point of Sale, using Helcim's Payment Hardware API (Smart Terminal / Card Reader Gen 3), plus online card payments for webshop orders and Payment Requests through HelcimPay.js. The app depends on Frappe, ERPNext, and the `payments` app. It does not import retail, outlet, or other custom apps. Each till is a **Helcim Terminal** row linked to a standard **POS Profile**.
 
-Version 0.1.0. Currency for the first store is CAD.
+Currency for the first store is CAD.
 
 ## What the cashier does
 
@@ -23,7 +23,8 @@ If the wait times out and Helcim later approves, the payment is applied to the d
 
 | DocType | Role |
 |---|---|
-| Helcim Settings | Single. Test mode, API tokens, webhook verifier, currency, Mode of Payment, timeout (default 30 seconds). |
+| Helcim Settings | Single, for the register and the online shop. A switch for each, test mode, API tokens, webhook verifier, currency, Mode of Payment, timeout (default 30 seconds). Registers Payment Gateway `Helcim`. |
+| Helcim Online Checkout | One HelcimPay.js session per Payment Request attempt, with the invoice number sent to Helcim. Holds `secretToken` on the server only. |
 | Helcim Terminal | Maps a 4-character device code to a POS Profile. Nickname, model, active, default. |
 | Helcim Transaction | One row per attempt. Status: Pending, Approved, Declined, Cancelled, Timed Out, Refunded, Reversed. |
 | Helcim Webhook Receipt | Deduplicates Helcim `webhook-id` deliveries. |
@@ -84,7 +85,7 @@ ERPNext needs an account per company for a payment method. The app uses, in this
 
 Until Helcim is enabled and has an API token, picking `Helcim Card` at the till shows that Helcim isn't set up yet, and an order with an amount on it can't be completed.
 
-Recommended Helcim token permissions: General Read, Settings Read, Transaction Processing Admin (Admin is required for refund and reverse).
+Recommended Helcim token permissions: General Read, Settings Read, Transaction Processing Admin (Admin is required for refund and reverse). The same token can serve the online shop if its API Access Configuration also has the checkout integration box ticked, with this site's address.
 
 ## Bench install
 
@@ -120,6 +121,35 @@ Refund and reverse are limited to System Manager, Accounts Manager, and Sales Ma
 
 The daily reconciliation job flags mismatches on Helcim Transaction and in the **Helcim Reconciliation** report. It does not refund or settle.
 
+## Online card payments (HelcimPay.js)
+
+A customer paying a webshop order, or a Payment Request email, is sent to `/helcim_checkout`. The server calls `POST https://api.helcim.com/v2/helcim-pay/initialize` for the Payment Request amount and CAD, stores the `secretToken` on **Helcim Online Checkout**, and returns only the `checkoutToken`. The page loads `https://secure.helcim.app/helcim-pay/services/start.js`, opens `appendHelcimPayIframe`, and posts the SUCCESS payload back. The server checks the SHA-256 hash, amount, currency, and that the request is not already paid, then calls the Payment Request `on_payment_authorized` flow (Payment Entry). A second submit does not pay twice.
+
+A shopper can close the page right after paying, so the browser is not the only way a payment is booked. Each attempt sends Helcim its own invoice number (`invoiceRequest`), and the app finds the payment by that number:
+
+- from the `cardTransaction` webhook, at once;
+- from a check every two minutes while the payment window is valid, and hourly for a day, which also works without webhooks;
+- before a new payment window opens for the same request.
+
+Each payment is booked once. A payment that can't be booked (another amount, a cancelled request, an order that was already paid) stays on Helcim Online Checkout as Failed with the reason, goes to the Error Log, and is never refunded automatically. If Helcim refuses the invoice number, the shopper can still pay, but that payment is only booked from the browser.
+
+HelcimPay.js needs HTTPS, except on localhost. If the page is plain HTTP, the online shop is off in Helcim Settings or there is no API token, or the payment window does not load, the shopper sees a short message and a link back to the order or `/shop`. Internal errors and tokens stay off that page; details go to the server log.
+
+The online shop uses the **API Token** in Helcim Settings (or the **Test API Token** in Test Mode). Fill in **Online API Token** only if you want a separate, more limited token for the website. The shop then always uses that one, also in Test Mode.
+
+Updating from a version with **Helcim Online Settings**: migrate moves its switch and token to Helcim Settings and removes the page. Update the Retail Store app at the same time if the site uses its shop.
+
+### Admin setup on a site
+
+1. Install the `payments` app (and `webshop` for cart checkout). Then install or migrate this app.
+2. Open **Helcim Settings**. Enter the API token if it is not there yet, check **Enabled in the Online Shop**, and save.
+3. Create a **Payment Gateway Account** for gateway `Helcim`, the company, and the bank or clearing account that should receive online card payments.
+4. In **Webshop Settings**, enable checkout and set **Payment Gateway Account** to that account. Set the payment success URL (Orders, Invoices, or My Account).
+5. In Helcim: All Tools → Integrations → API Access Configurations. Open the configuration of that token, check the HelcimPay.js checkout integration box, and add `https://<your-site>/helcim_checkout` (and the site origin). For a separate online token: General **Read** (to look payments up), Settings No access, Transaction Processing **Positive Transaction**. Domain checks are skipped on Helcim developer test accounts.
+6. For a $1 test: sign in as a website customer, place a $1 order, click **Pay**, and complete the Helcim window with a test card.
+
+The API token is never sent to the browser. Logs do not store card numbers or tokens.
+
 ## Development tests
 
 These tests do not need a bench, MariaDB, Redis, or a Helcim account:
@@ -129,7 +159,7 @@ python -m pip install -e ".[dev]"
 python -m pytest
 ```
 
-`helcim_integration/api/client.py`, `signature.py`, and `state.py` are pure Python. POS, webhook, and `before_submit` tests use an in-memory Frappe stand-in.
+`helcim_integration/api/client.py`, `signature.py`, `state.py`, and `helcim_pay.py` are pure Python. POS, webhook, `before_submit`, and online checkout tests use an in-memory Frappe stand-in. Online tests mock Helcim HTTP and never charge a card.
 
 ## Layout
 
@@ -139,8 +169,12 @@ helcim_integration/
   events.py                 # before_submit / before_cancel
   api/client.py             # Helcim HTTP, no Frappe
   api/pos.py                # whitelisted POS methods
+  api/online.py             # HelcimPay.js initialize and complete
+  api/helcim_pay.py         # response hash, no Frappe
   api/webhook.py            # signature, dedupe, apply
   api/state.py              # status rules, split tender, late approval
+  www/helcim_checkout.html  # HelcimPay.js payment page, with a fallback message
+  www/helcim_checkout.py    # can_pay / reason for the checkout page
   tasks/poll_pending.py
   tasks/reconcile.py
   www/terminal-payments/webhook.py

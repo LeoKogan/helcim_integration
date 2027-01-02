@@ -3,7 +3,7 @@ name = "helcim_integration"
 authors = [
     { name = "Leonardo Kogan", email = "leo@nardo.ca" }
 ]
-description = "Helcim card-present terminals for ERPNext POS"
+description = "Helcim card-present terminals for ERPNext POS and HelcimPay.js online checkout"
 requires-python = ">=3.10"
 readme = "README.md"
 dynamic = ["version"]

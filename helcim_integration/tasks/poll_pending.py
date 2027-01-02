@@ -2,8 +2,8 @@
 
 The POS polls every two seconds while the cashier is waiting. This job covers
 the cases where that browser is gone: a late approval after timeout, a missed
-webhook, or a reader that finished after the cashier walked away. It does not
-start a new charge.
+webhook, or a reader that finished after the cashier walked away, or an online
+shopper who closed the page after paying. It does not start a new charge.
 """
 
 from __future__ import annotations
@@ -18,8 +18,19 @@ def sweep_pending() -> None:
 	if not frappe.db.exists("DocType", "Helcim Settings"):
 		return
 	settings = frappe.get_single("Helcim Settings")
-	if not settings.enabled:
-		return
+	if settings.enabled:
+		_sweep_register()
+	if settings.enabled or settings.online_enabled:
+		from helcim_integration.api.webhook import retry_receipts
+
+		retry_receipts()
+	# Also with the shop switched off: a shopper may have paid just before.
+	from helcim_integration.api.online import sweep_checkouts
+
+	sweep_checkouts()
+
+
+def _sweep_register() -> None:
 	from helcim_integration.api.pos import sync_transaction
 
 	current = now_datetime()
@@ -51,10 +62,6 @@ def sweep_pending() -> None:
 		except Exception as exc:  # noqa: BLE001 - one row must not stop the sweep
 			frappe.db.rollback()
 			frappe.log_error(title="Helcim pending sweep failed", message=str(exc)[:500])
-
-	from helcim_integration.api.webhook import retry_receipts
-
-	retry_receipts()
 
 
 def _due(row, current) -> bool:
